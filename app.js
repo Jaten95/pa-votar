@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '1.9.0';
+const VERSION = '1.10.0';
 const SUPA_URL = 'https://phascfbkngcliuafraqj.supabase.co';
 const SUPA_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InBoYXNjZmJrbmdjbGl1YWZyYXFqIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTY2NDc5NzksImV4cCI6MjExMjIyMzk3OX0.6eKahsMs6j86vWxP1GStdwyXtM-1DSUiqWy6Ns3ibIw';
 const sb = window.supabase.createClient(SUPA_URL, SUPA_KEY, {
@@ -545,6 +545,58 @@ function vistaCrear() {
   }
   const pintarEstado = () => { const el = app.querySelector('#estado'); if (el) el.innerHTML = htmlEstado(); };
 
+  // Votaciones de esta encuesta: quién votó por qué en cada sala terminada (solo se ve aquí)
+  let historial = null;            // null = cargando, lista de salas, o { error }
+  const abiertas = new Set();      // salas que la persona desplegó
+  let tocadas = false;             // mientras no toque ninguna, la más reciente sale abierta
+  function htmlHistorial() {
+    const cab = `<h2>Votaciones de esta encuesta</h2>
+      <p class="nota">Quién votó por qué en cada sala terminada. Solo se ve aquí; las salas se borran a los 7 días.</p>`;
+    if (historial === null) return cab + '<p class="suave puntos">Cargando</p>';
+    if (historial.error) return cab + `<p class="error">${esc(historial.error)}</p><p><button class="enlace" data-acc="recargar-hist">Reintentar</button></p>`;
+    if (!historial.length) return cab + '<p class="suave">Todavía no hay votaciones de esta encuesta.</p>';
+    return cab + historial.map((sala, i) => {
+      const fecha = new Date(sala.creada).toLocaleString('es-CO', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
+      const cabeza = `<span class="sh-cod">Sala ${esc(sala.codigo)}</span><span class="sh-info">${esc(fecha)}, ${plural(sala.personas, 'persona', 'personas')}</span>`;
+      if (sala.estado !== 'terminada') {
+        return `<div class="sala-hist en-curso"><div class="sh-cab">${cabeza}</div>
+          <p class="nota">${sala.estado === 'lobby' ? 'Todavía no ha empezado.' : 'En curso.'} Los votos se ven cuando termine.</p></div>`;
+      }
+      const abierta = abiertas.has(sala.codigo) || (!tocadas && i === 0);
+      return `<details class="sala-hist" data-sala="${esc(sala.codigo)}"${abierta ? ' open' : ''}><summary class="sh-cab">${cabeza}</summary>
+        ${(sala.preguntas || []).map(q => `<div class="ph">
+          <p class="num-preg">${etiquetaPregunta(q)}</p>
+          <p class="ph-txt">${esc(q.texto)}</p>
+          <ul class="ph-ops">${q.opciones.map(o => `<li class="${q.ganadores.includes(o.label) ? 'gana' : ''}${o.votos ? '' : ' cero'}">
+              <div class="ph-op"><strong>${esc(o.label)}</strong><span>${plural(o.votos, 'voto', 'votos')}</span></div>
+              ${o.votantes.length ? `<div class="ph-quien">${o.votantes.map(n => `<span>${esc(n)}</span>`).join('')}</div>` : ''}
+            </li>`).join('')}</ul>
+          ${q.sin_voto.length ? `<p class="nota">No votaron: ${esc(q.sin_voto.join(', '))}</p>` : ''}
+        </div>`).join('')}
+      </details>`;
+    }).join('');
+  }
+  function atarDetalles() {
+    app.querySelectorAll('details.sala-hist').forEach(d => {
+      d.ontoggle = () => {
+        tocadas = true;
+        app.querySelectorAll('details.sala-hist').forEach(x => { if (x.open) abiertas.add(x.dataset.sala); else abiertas.delete(x.dataset.sala); });
+      };
+    });
+  }
+  function pintarHistorial() {
+    const el = app.querySelector('#historial');
+    if (el) { el.innerHTML = htmlHistorial(); atarDetalles(); }
+  }
+  async function cargarHistorial() {
+    if (!b.codigo) return;
+    const codigo = b.codigo;
+    historial = null; pintarHistorial();
+    try { historial = await rpc('resultados_encuesta', { p_codigo: codigo }); }
+    catch (ex) { historial = { error: ex.message }; }
+    if (b.codigo === codigo) pintarHistorial();
+  }
+
   function pintar(enfocar) {
     app.innerHTML = `
       <div class="barra"><button class="enlace" data-ir="/">Volver</button><button class="enlace" data-acc="nueva">Nueva encuesta</button></div>
@@ -571,6 +623,7 @@ function vistaCrear() {
             : '<p class="nota">Las opciones serán los nombres de quienes estén en la sala al iniciar.</p>'}
           </section>`).join('')}
         <button class="btn ancho sec" data-acc="agregar-preg">Agregar pregunta</button>
+        ${b.codigo ? `<section class="historial pila" id="historial">${htmlHistorial()}</section>` : ''}
         ${b.codigo ? '<p><button class="enlace" data-acc="borrar">Borrar esta encuesta</button></p>' : ''}
         <p class="error" id="e-crear" hidden></p>
       </div>
@@ -578,6 +631,7 @@ function vistaCrear() {
         <button class="btn sec" id="guardar">Guardar</button>
         <button class="btn" id="publicar">Publicar</button>
       </div></div>`;
+    atarDetalles();
     if (enfocar) app.querySelector(enfocar)?.focus();
   }
 
@@ -640,6 +694,9 @@ function vistaCrear() {
     const i = sec ? +sec.dataset.i : -1;
     const p = b.preguntas[i];
     switch (btn.dataset.acc) {
+      case 'recargar-hist':
+        cargarHistorial();
+        return;
       case 'copiar':
         try { await navigator.clipboard.writeText(fmtCod(b.codigo)); aviso('Código copiado'); }
         catch { aviso(`Anótalo: ${fmtCod(b.codigo)}`); }
@@ -690,6 +747,7 @@ function vistaCrear() {
     ocupado(true, { boton: 'g', t: 'Guardando…' });
     try {
       const nueva = await guardarEnServidor();
+      if (nueva) historial = [];
       pintar();
       aviso(nueva ? `Guardada con el código ${fmtCod(b.codigo)}` : 'Cambios guardados');
     } catch (ex) {
@@ -714,7 +772,7 @@ function vistaCrear() {
     ocupado(true, { boton: 'p', t: 'Publicando…' });
     try {
       if (!b.codigo || b.sucio) await guardarEnServidor();
-      const r = await rpc('crear_sala', { p_titulo: b.titulo.trim(), p_preguntas: preguntas });
+      const r = await rpc('crear_sala', { p_titulo: b.titulo.trim(), p_preguntas: preguntas, p_encuesta: b.codigo });
       guardar(K_ANF, { codigo: r.codigo, token: r.token });
       ir('/anfitrion');
     } catch (ex) {
@@ -724,6 +782,7 @@ function vistaCrear() {
   }
 
   pintar();
+  cargarHistorial();
 }
 
 /* ───────── anfitrión ───────── */

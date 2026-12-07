@@ -21,7 +21,7 @@ Para usarla: https://jaten95.github.io/pa-votar/
 
 **Una sola pestaña**: en un mismo navegador la app solo funciona en una pestaña a la vez. Si se abre o se duplica otra, esa queda bloqueada con el botón "Usar aquí"; si se cierra la activa, la otra sigue sola. Así nadie vota dos veces ni maneja la sala desde dos pestañas (otro celular o el modo incógnito sí cuentan como otra persona: para eso el anfitrión puede sacar gente).
 
-Al final el anfitrión ve el resumen con el ganador de cada pregunta. Los votos son secretos: nadie ve quién votó por qué.
+Al final el anfitrión ve el resumen con el ganador de cada pregunta. Durante la votación y en el resumen nadie ve quién votó por qué. Eso solo se ve después, en la encuesta ("Votaciones de esta encuesta"): por cada sala terminada que todavía exista, quién votó por cada opción y quién no votó.
 
 ## Cómo está armado
 
@@ -38,13 +38,14 @@ supabase/esquema.sql   tablas y funciones de la base (ya aplicadas en el proyect
 .github/workflows/supabase-ping.yml   consulta mínima cada 3 días para que Supabase no pause el proyecto gratis
 ```
 
-- Las tablas tienen RLS sin políticas: la página no puede leerlas ni escribirlas directo. Todo pasa por funciones (`guardar_encuesta`, `abrir_encuesta`, `borrar_encuesta`, `crear_sala`, `unirse`, `sacar`, `iniciar`, `votar`, `cerrar_votacion`, `abrir_sobre`, `siguiente`, `desempatar`, `salir`, `estado_anfitrion`, `estado_participante`) que revisan el token secreto del anfitrión o del participante.
+- Las tablas tienen RLS sin políticas: la página no puede leerlas ni escribirlas directo. Todo pasa por funciones (`guardar_encuesta`, `abrir_encuesta`, `borrar_encuesta`, `resultados_encuesta`, `crear_sala`, `unirse`, `sacar`, `iniciar`, `votar`, `cerrar_votacion`, `abrir_sobre`, `siguiente`, `desempatar`, `salir`, `estado_anfitrion`, `estado_participante`) que revisan el token secreto del anfitrión o del participante.
 - Cada cambio avisa por Supabase Realtime en el canal `sala:CODIGO` y las pantallas se actualizan al instante. Si Realtime se cae, la página consulta cada 2,5 s.
 - Las salas se borran solas a los 7 días; las encuestas, si pasan un año sin cambios.
 - La versión se ve en la esquina inferior derecha (`VERSION` en `app.js`; también el `?v=` en `index.html` para que el navegador no use la versión vieja).
 
 ## Versiones
 
+- 1.10.0: en la encuesta, "Votaciones de esta encuesta" muestra quién votó por qué en cada sala terminada.
 - 1.9.0: pantalla de carga con banderines en ola (al abrir una encuesta muestra su nombre y código).
 - 1.8.0: botones "Crear encuesta" y "Mis encuestas" en el inicio; la lista y "Abrir con código" pasan a su propia página.
 - 1.7.0: "Crear una encuesta nueva" arriba; la que estás editando se marca en la lista con "Seguir editando".

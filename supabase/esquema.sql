@@ -10,6 +10,7 @@ create table if not exists public.salas (
   estado text not null default 'lobby' check (estado in ('lobby', 'votando', 'terminada')),
   pregunta_actual int not null default 0,
   fase text not null default 'votando' check (fase in ('votando', 'sobre', 'revelado')),
+  encuesta text,   -- código de la encuesta guardada de la que se publicó (si se publicó desde una)
   creada timestamptz not null default now(),
   actualizada timestamptz not null default now()
 );
@@ -150,7 +151,8 @@ revoke execute on function public._avisar(text), public._token(), public._sala_a
 
 -- ───────── anfitrión ─────────
 
-create or replace function public.crear_sala(p_titulo text, p_preguntas jsonb) returns jsonb
+drop function if exists public.crear_sala(text, jsonb);
+create or replace function public.crear_sala(p_titulo text, p_preguntas jsonb, p_encuesta text default null) returns jsonb
 language plpgsql security definer set search_path = public as $$
 declare
   letras constant text := 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
@@ -172,8 +174,9 @@ begin
   end loop;
   v_token := public._token();
 
-  insert into public.salas (codigo, titulo, token_anfitrion)
-  values (v_codigo, left(trim(coalesce(p_titulo, '')), 80), v_token)
+  insert into public.salas (codigo, titulo, token_anfitrion, encuesta)
+  values (v_codigo, left(trim(coalesce(p_titulo, '')), 80), v_token,
+          nullif(upper(regexp_replace(coalesce(p_encuesta, ''), '[^A-Za-z0-9]', '', 'g')), ''))
   returning id into v_sala;
 
   for v_q in select e from jsonb_array_elements(p_preguntas) as e loop
@@ -441,7 +444,7 @@ end $$;
 -- Para el workflow que evita que Supabase pause el proyecto por inactividad
 create or replace function public.ping() returns int language sql stable set search_path = public as $$ select 1 $$;
 
-grant execute on function public.crear_sala(text, jsonb), public.estado_anfitrion(text, text),
+grant execute on function public.crear_sala(text, jsonb, text), public.estado_anfitrion(text, text),
   public.sacar(text, text, uuid), public.iniciar(text, text), public.cerrar_votacion(text, text),
   public.abrir_sobre(text, text), public.siguiente(text, text), public.unirse(text, text),
   public.estado_participante(text, text), public.votar(text, text, text), public.salir(text, text), public.ping()
@@ -528,3 +531,67 @@ end $$;
 
 grant execute on function public.guardar_encuesta(text, text, jsonb), public.abrir_encuesta(text), public.borrar_encuesta(text)
   to anon, authenticated;
+
+-- ───────── quién votó por qué (v1.10.0) ─────────
+-- Solo desde la encuesta, y solo de salas terminadas que todavía existen (las salas se borran a los 7 días).
+-- En la votación en vivo y en el resumen los votos siguen sin mostrarse.
+
+create index if not exists salas_encuesta on public.salas(encuesta);
+
+-- Por opción: votos y nombres de quienes votaron por ella
+create or replace function public._detalle(p_pregunta uuid) returns jsonb
+language sql stable security definer set search_path = public as $$
+  with q as (select * from public.preguntas where id = p_pregunta),
+  opts as (
+    select (o.idx - 1)::text as clave, o.val #>> '{}' as label, o.idx::int as pos
+    from q, jsonb_array_elements(q.opciones) with ordinality as o(val, idx)
+    where q.tipo = 'opciones'
+    union all
+    select p.id::text, p.nombre, 0
+    from q join public.participantes p on p.sala_id = q.sala_id
+    where q.tipo = 'participantes'
+      and (p.activo or exists (select 1 from public.votos v where v.pregunta_id = q.id and v.opcion = p.id::text))
+  ),
+  det as (
+    select o.label, o.pos, count(v.id)::int as votos,
+      coalesce(jsonb_agg(pv.nombre order by pv.unido) filter (where pv.id is not null), '[]'::jsonb) as votantes
+    from opts o
+    left join public.votos v on v.pregunta_id = p_pregunta and v.opcion = o.clave
+    left join public.participantes pv on pv.id = v.participante_id
+    group by o.clave, o.label, o.pos
+  )
+  select coalesce(jsonb_agg(jsonb_build_object('label', label, 'votos', votos, 'votantes', votantes) order by votos desc, pos, label), '[]'::jsonb)
+  from det;
+$$;
+revoke execute on function public._detalle(uuid) from public, anon, authenticated;
+
+create or replace function public.resultados_encuesta(p_codigo text) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare v_cod text := public._codigo_encuesta(p_codigo);
+begin
+  if not exists (select 1 from public.encuestas where codigo = v_cod) then
+    raise exception 'No existe una encuesta con ese código';
+  end if;
+  return coalesce((
+    select jsonb_agg(jsonb_build_object(
+      'codigo', s.codigo, 'creada', s.creada, 'estado', s.estado,
+      'personas', (select count(*) from public.participantes p where p.sala_id = s.id and p.activo),
+      'preguntas', case when s.estado = 'terminada' then (
+        select coalesce(jsonb_agg(
+          jsonb_build_object(
+            'texto', q.texto,
+            'ganadores', public._ganadores(public._resultados(q.id)),
+            'opciones', public._detalle(q.id),
+            'sin_voto', (select coalesce(jsonb_agg(p.nombre order by p.unido), '[]'::jsonb)
+                         from public.participantes p
+                         where p.sala_id = s.id and p.activo
+                           and not exists (select 1 from public.votos v where v.pregunta_id = q.id and v.participante_id = p.id)))
+          || public._posicion(s.id, q.orden, q.de)
+          order by q.orden), '[]'::jsonb)
+        from public.preguntas q where q.sala_id = s.id)
+      end
+    ) order by s.creada desc)
+    from public.salas s where s.encuesta = v_cod), '[]'::jsonb);
+end $$;
+
+grant execute on function public.resultados_encuesta(text) to anon, authenticated;

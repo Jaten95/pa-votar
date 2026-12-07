@@ -155,6 +155,32 @@ label.campo > .fila-abrir { display: grid; grid-template-columns: 1fr auto; gap:
 .codigo-enc { text-transform: uppercase; letter-spacing: .15em; font-weight: 700; }
 .estado-enc .btn.sec { box-shadow: 3px 3px 0 var(--tinta); }
 
+/* ── votaciones de la encuesta: quién votó por qué ── */
+.historial { margin-top: 8px; }
+.historial h2 { font-size: 1.35rem; }
+.sala-hist { background: var(--blanco); border: var(--borde); border-radius: 16px; box-shadow: var(--sombra); overflow: hidden; }
+.sh-cab { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 12px; padding: 14px 16px; list-style: none; }
+summary.sh-cab { cursor: pointer; }
+summary.sh-cab::-webkit-details-marker { display: none; }
+summary.sh-cab::after { content: ''; width: 10px; height: 10px; margin: -4px 4px 0 auto; border: solid var(--tinta); border-width: 0 3px 3px 0; transform: rotate(45deg); transition: transform .2s ease; }
+.sala-hist[open] summary.sh-cab::after { margin-top: 4px; transform: rotate(-135deg); }
+.sala-hist[open] .sh-cab { border-bottom: 3px dashed rgba(27, 27, 58, .2); }
+.sh-cod { font-weight: 800; letter-spacing: .04em; }
+.sh-info { font-size: .92rem; color: var(--tinta-suave); }
+.sala-hist.en-curso .nota { padding: 0 16px 14px; }
+.ph { padding: 14px 16px; }
+.ph + .ph { border-top: 2px dashed rgba(27, 27, 58, .15); }
+.ph-txt { font-weight: 800; margin: 8px 0 10px; overflow-wrap: anywhere; }
+.ph-ops { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.ph-op { display: flex; justify-content: space-between; gap: 10px; }
+.ph-op strong { overflow-wrap: anywhere; }
+.ph-op span { flex: none; font-weight: 600; color: var(--tinta-suave); }
+.ph-ops li.gana .ph-op strong { color: var(--rojo); }
+.ph-ops li.cero { opacity: .55; }
+.ph-quien { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.ph-quien span { padding: 2px 10px; border: 2px solid var(--tinta); border-radius: 99px; background: var(--sol-claro); font-size: .88rem; font-weight: 700; }
+.ph-ops li.gana .ph-quien span { background: var(--rojo); color: var(--blanco); }
+
 /* ── anfitrión ── */
 .barra { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 22px; font-weight: 500; }
 .barra strong { font-weight: 800; letter-spacing: .06em; }
