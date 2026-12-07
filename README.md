@@ -18,6 +18,8 @@ Para usarla: https://jaten95.github.io/pa-votar/
 7. **Espera**: cada participante ve por quién votó y quién falta por votar (no por qué votaron los demás). Cuando votan todos le sale un sobre cerrado, que se abre en su pantalla cuando el anfitrión abre el suyo.
 8. **Siguiente**: a todos les llega la pregunta nueva. Mientras el anfitrión no avance, ven "Esperando a que el anfitrión avance".
 
+**Una sola pestaña**: en un mismo navegador la app solo funciona en una pestaña a la vez. Si se abre o se duplica otra, esa queda bloqueada con el botón "Usar aquí"; si se cierra la activa, la otra sigue sola. Así nadie vota dos veces ni maneja la sala desde dos pestañas (otro celular o el modo incógnito sí cuentan como otra persona: para eso el anfitrión puede sacar gente).
+
 Al final el anfitrión ve el resumen con el ganador de cada pregunta. Los votos son secretos: nadie ve quién votó por qué.
 
 ## Cómo está armado
@@ -40,6 +42,7 @@ supabase/esquema.sql   tablas y funciones de la base (ya aplicadas en el proyect
 
 ## Versiones
 
+- 1.3.0: una sola pestaña activa por navegador (Web Locks), con "Usar aquí".
 - 1.2.0: sobre nuevo (sello de lacre que se parte, forro por dentro, tarjeta enmarcada, rayos de luz) y pantalla de espera con la papeleta entrando a la urna, "Votaste por…", quién falta por votar y un mini sobre que se abre cuando el anfitrión lo abre.
 - 1.1.0: encuestas guardadas con código para abrirlas desde cualquier dispositivo y publicarlas cuando quieras.
 - 1.0.0: primera versión.

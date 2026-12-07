@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '1.2.0';
+const VERSION = '1.3.0';
 const SUPA_URL = 'https://phascfbkngcliuafraqj.supabase.co';
 const SUPA_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InBoYXNjZmJrbmdjbGl1YWZyYXFqIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTY2NDc5NzksImV4cCI6MjExMjIyMzk3OX0.6eKahsMs6j86vWxP1GStdwyXtM-1DSUiqWy6Ns3ibIw';
 const sb = window.supabase.createClient(SUPA_URL, SUPA_KEY, {
@@ -185,6 +185,52 @@ function falloRed(e) {
 }
 function redOk() { avisadoSinRed = false; }
 
+/* ───────── una sola pestaña ─────────
+   Con Web Locks solo una pestaña tiene la llave. Las demás muestran "Usar aquí" y esperan en fila:
+   si la pestaña activa se cierra, la siguiente sigue sola. Así nadie vota ni maneja la sala dos veces
+   desde el mismo navegador. */
+
+const LLAVE = 'pa-votar-pestana';
+const pestana = { activa: false, cancelarEspera: null };
+
+function pedirLlave(opciones) {
+  let obtenida = false;
+  navigator.locks.request(LLAVE, opciones, async lock => {
+    if (!lock) { bloquearPestana(); return; }   // ifAvailable y otra pestaña la tiene
+    obtenida = true;
+    pestana.cancelarEspera?.();
+    pestana.cancelarEspera = null;
+    pestana.activa = true;
+    enrutar();
+    await new Promise(() => {});                // se queda con la llave mientras la pestaña viva
+  }).catch(() => {
+    // AbortError: otra pestaña tocó "Usar aquí" (si ya la teníamos) o cancelamos la espera (si no)
+    if (obtenida) bloquearPestana();
+  });
+}
+
+function bloquearPestana() {
+  pestana.activa = false;
+  parar();
+  generacion++;
+  app.onclick = app.oninput = app.onsubmit = app.onkeydown = null;
+  app.classList.remove('ancho');
+  document.querySelectorAll('.modal-fondo').forEach(m => m.remove());
+  app.innerHTML = `<div class="espera pila">
+      <h2>Pa' votar ya está abierta en otra pestaña</h2>
+      <p>Para que nadie vote ni maneje la sala dos veces, solo se puede usar en una pestaña a la vez.</p>
+      <p style="margin-top:26px"><button class="btn" id="usar-aqui">Usar aquí</button></p>
+      <p class="nota">Si cierras la otra pestaña, esta sigue sola.</p>
+    </div>`;
+  app.querySelector('#usar-aqui').onclick = () => pedirLlave({ steal: true });
+  // en fila, por si la otra pestaña se cierra
+  if (!pestana.cancelarEspera) {
+    const ctl = new AbortController();
+    pestana.cancelarEspera = () => ctl.abort();
+    pedirLlave({ signal: ctl.signal });
+  }
+}
+
 /* ───────── rutas ───────── */
 
 let generacion = 0;
@@ -196,6 +242,7 @@ function ir(r) {
 }
 
 function enrutar() {
+  if (!pestana.activa) return;
   parar();
   const gen = ++generacion;
   app.onclick = app.oninput = app.onsubmit = app.onkeydown = null;
@@ -955,5 +1002,11 @@ function vistaParticipante(gen) {
       history.replaceState(null, '', location.pathname + '#/');
     }
   }
-  enrutar();
+  if (navigator.locks?.request) {
+    app.innerHTML = cargando();
+    pedirLlave({ ifAvailable: true });
+  } else {
+    pestana.activa = true;   // navegador sin Web Locks: funciona sin el bloqueo
+    enrutar();
+  }
 })();
