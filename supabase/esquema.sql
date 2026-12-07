@@ -397,3 +397,85 @@ grant execute on function public.crear_sala(text, jsonb), public.estado_anfitrio
   public.abrir_sobre(text, text), public.siguiente(text, text), public.unirse(text, text),
   public.estado_participante(text, text), public.votar(text, text, text), public.salir(text, text), public.ping()
   to anon, authenticated;
+
+-- ───────── encuestas guardadas (v1.1.0) ─────────
+-- El anfitrión guarda sus preguntas con un código de 8 letras y vuelve a ellas desde cualquier dispositivo.
+-- Solo el código las protege: quien lo tenga puede abrirlas, editarlas, publicarlas o borrarlas.
+
+create table if not exists public.encuestas (
+  id uuid primary key default gen_random_uuid(),
+  codigo text unique not null,
+  titulo text not null default '',
+  preguntas jsonb not null default '[]'::jsonb,
+  creada timestamptz not null default now(),
+  actualizada timestamptz not null default now()
+);
+alter table public.encuestas enable row level security;
+revoke all on public.encuestas from anon, authenticated;
+
+-- Deja solo los campos esperados y corta los textos largos (el borrador puede estar incompleto)
+create or replace function public._limpiar_preguntas(p jsonb) returns jsonb
+language sql immutable set search_path = public as $$
+  select coalesce(jsonb_agg(jsonb_build_object(
+    'texto', left(coalesce(q.val ->> 'texto', ''), 200),
+    'tipo', case when q.val ->> 'tipo' = 'participantes' then 'participantes' else 'opciones' end,
+    'opciones', coalesce((
+      select jsonb_agg(left(o.val #>> '{}', 80) order by o.idx)
+      from jsonb_array_elements(case when jsonb_typeof(q.val -> 'opciones') = 'array' then q.val -> 'opciones' else '[]'::jsonb end)
+        with ordinality as o(val, idx)
+      where o.idx <= 30 and jsonb_typeof(o.val) = 'string'), '[]'::jsonb)
+  ) order by q.idx), '[]'::jsonb)
+  from jsonb_array_elements(case when jsonb_typeof(p) = 'array' then p else '[]'::jsonb end) with ordinality as q(val, idx)
+  where q.idx <= 100 and jsonb_typeof(q.val) = 'object';
+$$;
+
+create or replace function public._codigo_encuesta(p text) returns text
+language sql immutable set search_path = public as $$
+  select upper(regexp_replace(coalesce(p, ''), '[^A-Za-z0-9]', '', 'g'));
+$$;
+
+revoke execute on function public._limpiar_preguntas(jsonb), public._codigo_encuesta(text) from public, anon, authenticated;
+
+-- Sin código: crea una encuesta nueva. Con código: la actualiza.
+create or replace function public.guardar_encuesta(p_codigo text, p_titulo text, p_preguntas jsonb) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare
+  letras constant text := 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+  v_codigo text := public._codigo_encuesta(p_codigo);
+  v_preg jsonb := public._limpiar_preguntas(p_preguntas);
+  v_titulo text := left(coalesce(p_titulo, ''), 80);
+begin
+  if v_codigo <> '' then
+    update public.encuestas set titulo = v_titulo, preguntas = v_preg, actualizada = now() where codigo = v_codigo;
+    if not found then raise exception 'No existe una encuesta con ese código'; end if;
+  else
+    delete from public.encuestas where actualizada < now() - interval '1 year';
+    loop
+      v_codigo := '';
+      for k in 1..8 loop
+        v_codigo := v_codigo || substr(letras, 1 + floor(random() * length(letras))::int, 1);
+      end loop;
+      exit when not exists (select 1 from public.encuestas where codigo = v_codigo);
+    end loop;
+    insert into public.encuestas (codigo, titulo, preguntas) values (v_codigo, v_titulo, v_preg);
+  end if;
+  return jsonb_build_object('codigo', v_codigo);
+end $$;
+
+create or replace function public.abrir_encuesta(p_codigo text) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare e public.encuestas;
+begin
+  select * into e from public.encuestas where codigo = public._codigo_encuesta(p_codigo);
+  if not found then raise exception 'No existe una encuesta con ese código'; end if;
+  return jsonb_build_object('codigo', e.codigo, 'titulo', e.titulo, 'preguntas', e.preguntas, 'actualizada', e.actualizada);
+end $$;
+
+create or replace function public.borrar_encuesta(p_codigo text) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  delete from public.encuestas where codigo = public._codigo_encuesta(p_codigo);
+end $$;
+
+grant execute on function public.guardar_encuesta(text, text, jsonb), public.abrir_encuesta(text), public.borrar_encuesta(text)
+  to anon, authenticated;

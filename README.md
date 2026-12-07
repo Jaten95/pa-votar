@@ -6,12 +6,16 @@ Para usarla: https://jaten95.github.io/pa-votar/
 
 ## Cómo funciona
 
-1. **Crear**: el anfitrión escribe las preguntas. Cada una puede tener opciones escritas a mano o ser "votar por la gente" (las opciones son los nombres de quienes están en la sala). Las preguntas quedan guardadas en ese dispositivo para reusarlas.
-2. **Sala**: aparece un código de 5 letras y un QR. La gente entra con el código y su nombre. El anfitrión puede sacar a quien no deba estar.
-3. **Iniciar**: desde ahí nadie más puede entrar; solo votan los que ya estaban.
-4. **Votar**: cada uno marca su opción. Cuando votan todos, al anfitrión le sale el sobre. Si alguien no vota, el anfitrión puede cerrar la pregunta o sacarlo.
-5. **Sobre**: el anfitrión lo toca, sale el ganador (o el empate) y los votos de cada opción.
-6. **Siguiente**: a todos les llega la pregunta nueva. Mientras el anfitrión no avance, los que ya votaron ven "Esperando a que el anfitrión avance".
+1. **Encuesta**: el anfitrión escribe las preguntas. Cada una puede tener opciones escritas a mano o ser "votar por la gente" (las opciones son los nombres de quienes están en la sala).
+   - **Guardar** la sube a Supabase y da un código de 8 letras (tipo `K7MQ-2XPA`). Con ese código se abre desde cualquier celular o PC, se edita y se vuelve a guardar. Se puede guardar incompleta.
+   - En el inicio salen las encuestas guardadas desde ese dispositivo, y hay un campo para abrir cualquiera con su código.
+   - Solo el código la protege: quien lo tenga puede abrirla, editarla, publicarla o borrarla.
+2. **Publicar**: guarda la encuesta y abre una sala con esas preguntas. La encuesta sigue guardada para publicarla otra vez.
+3. **Sala**: aparece un código de 5 letras y un QR. La gente entra con el código y su nombre. El anfitrión puede sacar a quien no deba estar.
+4. **Iniciar**: desde ahí nadie más puede entrar; solo votan los que ya estaban.
+5. **Votar**: cada uno marca su opción. Cuando votan todos, al anfitrión le sale el sobre. Si alguien no vota, el anfitrión puede cerrar la pregunta o sacarlo.
+6. **Sobre**: el anfitrión lo toca, sale el ganador (o el empate) y los votos de cada opción.
+7. **Siguiente**: a todos les llega la pregunta nueva. Mientras el anfitrión no avance, los que ya votaron ven "Esperando a que el anfitrión avance".
 
 Al final el anfitrión ve el resumen con el ganador de cada pregunta. Los votos son secretos: nadie ve quién votó por qué.
 
@@ -28,11 +32,12 @@ supabase/esquema.sql   tablas y funciones de la base (ya aplicadas en el proyect
 .github/workflows/supabase-ping.yml   consulta mínima cada 3 días para que Supabase no pause el proyecto gratis
 ```
 
-- Las tablas tienen RLS sin políticas: la página no puede leerlas ni escribirlas directo. Todo pasa por funciones (`crear_sala`, `unirse`, `sacar`, `iniciar`, `votar`, `cerrar_votacion`, `abrir_sobre`, `siguiente`, `salir`, `estado_anfitrion`, `estado_participante`) que revisan el token secreto del anfitrión o del participante.
+- Las tablas tienen RLS sin políticas: la página no puede leerlas ni escribirlas directo. Todo pasa por funciones (`guardar_encuesta`, `abrir_encuesta`, `borrar_encuesta`, `crear_sala`, `unirse`, `sacar`, `iniciar`, `votar`, `cerrar_votacion`, `abrir_sobre`, `siguiente`, `salir`, `estado_anfitrion`, `estado_participante`) que revisan el token secreto del anfitrión o del participante.
 - Cada cambio avisa por Supabase Realtime en el canal `sala:CODIGO` y las pantallas se actualizan al instante. Si Realtime se cae, la página consulta cada 2,5 s.
-- Las salas se borran solas a los 7 días.
+- Las salas se borran solas a los 7 días; las encuestas, si pasan un año sin cambios.
 - La versión se ve en la esquina inferior derecha (`VERSION` en `app.js`; también el `?v=` en `index.html` para que el navegador no use la versión vieja).
 
 ## Versiones
 
+- 1.1.0: encuestas guardadas con código para abrirlas desde cualquier dispositivo y publicarlas cuando quieras.
 - 1.0.0: primera versión.

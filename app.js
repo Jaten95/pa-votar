@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '1.0.0';
+const VERSION = '1.1.0';
 const SUPA_URL = 'https://phascfbkngcliuafraqj.supabase.co';
 const SUPA_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InBoYXNjZmJrbmdjbGl1YWZyYXFqIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTY2NDc5NzksImV4cCI6MjExMjIyMzk3OX0.6eKahsMs6j86vWxP1GStdwyXtM-1DSUiqWy6Ns3ibIw';
 const sb = window.supabase.createClient(SUPA_URL, SUPA_KEY, {
@@ -11,6 +11,7 @@ const K_ANF = 'pv:anfitrion';   // { codigo, token } de la sala que manejo
 const K_YO = 'pv:yo';           // { codigo, token, nombre } de la sala donde voto
 const K_BORRADOR = 'pv:borrador';
 const K_NOMBRE = 'pv:nombre';
+const K_MIS = 'pv:encuestas';   // [{ codigo, titulo, n }] encuestas guardadas desde este dispositivo
 
 const app = document.getElementById('app');
 document.getElementById('version').textContent = 'v' + VERSION;
@@ -179,6 +180,7 @@ function enrutar() {
   window.scrollTo(0, 0);
   const r = ruta();
   if (r === '/crear') return vistaCrear();
+  if (r.startsWith('/encuesta/')) return vistaAbrirEncuesta(r.slice('/encuesta/'.length), gen);
   if (r === '/anfitrion') return vistaAnfitrion(gen);
   if (r === '/sala') return vistaParticipante(gen);
   return vistaInicio();
@@ -193,7 +195,7 @@ document.addEventListener('click', e => {
 /* ───────── inicio ───────── */
 
 function vistaInicio() {
-  const anf = leer(K_ANF), yo = leer(K_YO);
+  const anf = leer(K_ANF), yo = leer(K_YO), borrador = leer(K_BORRADOR), mis = leer(K_MIS) || [];
   app.innerHTML = `
     <header class="marca">
       <h1>Pa<span class="tilde">'</span><br>votar</h1>
@@ -214,11 +216,31 @@ function vistaInicio() {
         <button class="btn ancho" type="submit">Entrar a la sala</button>
       </form>
       <div class="separador">o</div>
-      <div class="pila">
-        <button class="btn ancho sec" data-ir="/crear">Crear una votación</button>
-        <p class="nota">Tú escribes las preguntas, decides quién se queda y abres el sobre con el ganador.</p>
-      </div>
+      <section class="pila">
+        <h2>Hacer una votación</h2>
+        <p class="suave">Escribe tu encuesta, guárdala con un código y publícala cuando quieras.</p>
+        <button class="btn ancho sec" data-ir="/crear">${tieneContenido(borrador) ? 'Seguir con tu encuesta' : 'Crear una encuesta'}</button>
+        ${mis.length ? `<div class="caja"><p class="suave">Guardadas en este dispositivo</p>
+          <ul class="lista-enc">${mis.map(e => `<li><button class="fila-enc" data-ir="/encuesta/${esc(e.codigo)}">
+            <span class="t">${esc(e.titulo || 'Sin nombre')}<span class="suave"> ${plural(e.n || 0, 'pregunta', 'preguntas')}</span></span>
+            <span class="c">${esc(fmtCod(e.codigo))}</span></button></li>`).join('')}</ul></div>` : ''}
+        <form id="f-abrir" class="pila" novalidate>
+          <label class="campo"><span>Abrir una encuesta con su código</span>
+            <span class="fila-abrir"><input class="entrada codigo-enc" name="codigo" maxlength="9" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="XXXX-XXXX">
+            <button class="btn sec" type="submit">Abrir</button></span></label>
+          <p class="error" id="e-abrir" hidden></p>
+        </form>
+      </section>
     </div>`;
+
+  const fa = app.querySelector('#f-abrir');
+  fa.onsubmit = e => {
+    e.preventDefault();
+    const c = limpiarCod(fa.codigo.value);
+    const ea = app.querySelector('#e-abrir');
+    if (c.length !== 8) { ea.textContent = 'El código de la encuesta tiene 8 letras o números.'; ea.hidden = false; return; }
+    ir('/encuesta/' + c);
+  };
 
   const f = app.querySelector('#f-unirse');
   const err = app.querySelector('#e-unirse');
@@ -247,21 +269,80 @@ function vistaInicio() {
   };
 }
 
-/* ───────── crear preguntas ───────── */
+/* ───────── encuestas: escribir, guardar con código y publicar ───────── */
 
 const nuevaPregunta = () => ({ texto: '', tipo: 'opciones', opciones: ['', ''] });
+const fmtCod = c => (c && c.length === 8 ? `${c.slice(0, 4)}-${c.slice(4)}` : c || '');
+const limpiarCod = s => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+const tieneContenido = b => !!b && !!(b.titulo?.trim() || b.preguntas?.some(p => p.texto?.trim() || p.opciones?.some(o => o.trim())));
+
+function normalizarEncuesta(e) {
+  const preguntas = (Array.isArray(e?.preguntas) ? e.preguntas : []).map(p => {
+    const q = {
+      texto: String(p?.texto ?? ''),
+      tipo: p?.tipo === 'participantes' ? 'participantes' : 'opciones',
+      opciones: Array.isArray(p?.opciones) ? p.opciones.map(o => String(o ?? '')) : [],
+    };
+    while (q.opciones.length < 2) q.opciones.push('');
+    return q;
+  });
+  if (!preguntas.length) preguntas.push(nuevaPregunta());
+  return { codigo: e?.codigo || null, titulo: String(e?.titulo ?? ''), preguntas, sucio: !!e?.sucio };
+}
+
+function recordarEncuesta(b) {
+  const lista = (leer(K_MIS) || []).filter(x => x.codigo !== b.codigo);
+  lista.unshift({ codigo: b.codigo, titulo: b.titulo.trim(), n: b.preguntas.length });
+  guardar(K_MIS, lista.slice(0, 20));
+}
+const olvidarEncuesta = codigo => guardar(K_MIS, (leer(K_MIS) || []).filter(x => x.codigo !== codigo));
+
+async function vistaAbrirEncuesta(codigo, gen) {
+  codigo = limpiarCod(codigo);
+  app.innerHTML = cargando();
+  const actual = leer(K_BORRADOR);
+  if (actual?.codigo === codigo && actual.sucio) { location.replace('#/crear'); return; }   // seguir con los cambios sin guardar
+  if (actual?.sucio && tieneContenido(actual)
+      && !(await confirmar('Tienes cambios sin guardar en la encuesta que estabas escribiendo. ¿Descartarlos y abrir la otra?', 'Descartar y abrir'))) {
+    location.replace('#/crear');
+    return;
+  }
+  try {
+    const e = await rpc('abrir_encuesta', { p_codigo: codigo });
+    if (gen !== generacion) return;
+    const b = normalizarEncuesta(e);
+    guardar(K_BORRADOR, b);
+    recordarEncuesta(b);
+    location.replace('#/crear');
+  } catch (ex) {
+    if (gen !== generacion) return;
+    if (/no existe/i.test(ex.message)) olvidarEncuesta(codigo);
+    mensaje('No se pudo abrir la encuesta', ex.message, 'Volver al inicio', () => ir('/'));
+  }
+}
 
 function vistaCrear() {
-  const b = leer(K_BORRADOR) || { titulo: '', preguntas: [] };
-  if (!Array.isArray(b.preguntas) || !b.preguntas.length) b.preguntas = [nuevaPregunta()];
+  const b = normalizarEncuesta(leer(K_BORRADOR));
+  let cambios = 0;   // para no marcar como guardado algo que se escribió mientras se guardaba
   const salvar = () => guardar(K_BORRADOR, b);
+  const ensuciar = () => { cambios++; const antes = b.sucio; b.sucio = true; salvar(); if (!antes) pintarEstado(); };
+
+  function htmlEstado() {
+    if (!b.codigo) return '<p class="suave">Todavía no está guardada. Guárdala y te doy un código para volver a ella desde cualquier celular o PC.</p>';
+    return `<div class="estado-enc">
+        <div><span>Código de la encuesta</span><strong>${esc(fmtCod(b.codigo))}</strong></div>
+        <button class="btn chico sec" data-acc="copiar">Copiar</button>
+      </div>
+      <p class="nota">${b.sucio ? 'Tienes cambios sin guardar.' : 'Todo guardado.'}</p>`;
+  }
+  const pintarEstado = () => { const el = app.querySelector('#estado'); if (el) el.innerHTML = htmlEstado(); };
 
   function pintar(enfocar) {
     app.innerHTML = `
-      <div class="barra"><button class="enlace" data-ir="/">Volver</button><span>${plural(b.preguntas.length, 'pregunta', 'preguntas')}</span></div>
+      <div class="barra"><button class="enlace" data-ir="/">Volver</button><button class="enlace" data-acc="nueva">Nueva encuesta</button></div>
       <div class="pila-g">
-        <div class="pila"><h2>Tus preguntas</h2><p class="suave">Se guardan en este dispositivo mientras las escribes.</p></div>
-        <label class="campo"><span>Nombre de la votación <span class="suave">(opcional)</span></span>
+        <div class="pila"><h2>Tu encuesta</h2><div id="estado" class="pila">${htmlEstado()}</div></div>
+        <label class="campo"><span>Nombre de la encuesta <span class="suave">(opcional)</span></span>
           <input class="entrada" id="titulo" maxlength="80" value="${esc(b.titulo)}" placeholder="Premios de fin de año"></label>
         ${b.preguntas.map((p, i) => `
           <section class="pregunta-ed" data-i="${i}">
@@ -282,21 +363,54 @@ function vistaCrear() {
             : '<p class="nota">Las opciones serán los nombres de quienes estén en la sala al iniciar.</p>'}
           </section>`).join('')}
         <button class="btn ancho sec" data-acc="agregar-preg">Agregar pregunta</button>
+        ${b.codigo ? '<p><button class="enlace" data-acc="borrar">Borrar esta encuesta</button></p>' : ''}
         <p class="error" id="e-crear" hidden></p>
       </div>
-      <div class="pie-fijo"><div><button class="btn ancho" id="crear">Crear sala</button></div></div>`;
+      <div class="pie-fijo"><div class="dos">
+        <button class="btn sec" id="guardar">Guardar</button>
+        <button class="btn" id="publicar">Publicar</button>
+      </div></div>`;
     if (enfocar) app.querySelector(enfocar)?.focus();
+  }
+
+  const error = m => {
+    const err = app.querySelector('#e-crear');
+    err.textContent = m; err.hidden = !m;
+    if (m) err.scrollIntoView({ block: 'center' });
+  };
+  const ocupado = (si, texto) => {
+    const g = app.querySelector('#guardar'), p = app.querySelector('#publicar');
+    g.disabled = p.disabled = si;
+    if (texto) (texto.boton === 'g' ? g : p).textContent = si ? texto.t : (texto.boton === 'g' ? 'Guardar' : 'Publicar');
+  };
+
+  async function guardarEnServidor() {
+    const v = cambios;
+    const enviar = cod => rpc('guardar_encuesta', { p_codigo: cod, p_titulo: b.titulo, p_preguntas: b.preguntas });
+    let r;
+    try { r = await enviar(b.codigo); } catch (ex) {
+      if (!b.codigo || !/no existe/i.test(ex.message)) throw ex;
+      olvidarEncuesta(b.codigo);   // la borraron: se guarda como nueva
+      r = await enviar(null);
+    }
+    const nueva = b.codigo !== r.codigo;
+    b.codigo = r.codigo;
+    if (v === cambios) b.sucio = false;
+    salvar();
+    recordarEncuesta(b);
+    return nueva;
   }
 
   app.oninput = e => {
     const t = e.target;
-    if (t.id === 'titulo') { b.titulo = t.value; salvar(); return; }
+    if (t.id === 'titulo') { b.titulo = t.value; ensuciar(); return; }
     const sec = t.closest('.pregunta-ed');
     if (!sec) return;
     const p = b.preguntas[+sec.dataset.i];
     if (t.dataset.campo === 'texto') p.texto = t.value;
-    if (t.dataset.campo === 'opcion') p.opciones[+t.dataset.j] = t.value;
-    salvar();
+    else if (t.dataset.campo === 'opcion') p.opciones[+t.dataset.j] = t.value;
+    else return;
+    ensuciar();
   };
 
   app.onkeydown = e => {
@@ -305,30 +419,50 @@ function vistaCrear() {
     if (e.key !== 'Enter' || t.dataset.campo !== 'opcion') return;
     e.preventDefault();
     const i = +t.closest('.pregunta-ed').dataset.i, j = +t.dataset.j, p = b.preguntas[i];
-    if (j === p.opciones.length - 1) { p.opciones.push(''); salvar(); pintar(); }
+    if (j === p.opciones.length - 1) { p.opciones.push(''); ensuciar(); pintar(); }
     app.querySelector(`.pregunta-ed[data-i="${i}"] input[data-j="${j + 1}"]`)?.focus();
   };
 
   app.onclick = async e => {
-    if (e.target.closest('#crear')) return crear();
+    if (e.target.closest('#guardar')) return clicGuardar();
+    if (e.target.closest('#publicar')) return clicPublicar();
     const btn = e.target.closest('[data-acc]');
     if (!btn) return;
     const sec = btn.closest('.pregunta-ed');
     const i = sec ? +sec.dataset.i : -1;
     const p = b.preguntas[i];
     switch (btn.dataset.acc) {
+      case 'copiar':
+        try { await navigator.clipboard.writeText(fmtCod(b.codigo)); aviso('Código copiado'); }
+        catch { aviso(`Anótalo: ${fmtCod(b.codigo)}`); }
+        return;
+      case 'nueva':
+        if (b.sucio && tieneContenido(b) && !(await confirmar('Tienes cambios sin guardar. ¿Empezar una encuesta nueva de todas formas?', 'Empezar nueva'))) return;
+        Object.assign(b, normalizarEncuesta(null));
+        salvar(); pintar(); window.scrollTo(0, 0);
+        return;
+      case 'borrar':
+        if (!(await confirmar(`¿Borrar la encuesta ${fmtCod(b.codigo)}? Ya no se podrá abrir con ese código.`, 'Borrar'))) return;
+        try {
+          await rpc('borrar_encuesta', { p_codigo: b.codigo });
+          olvidarEncuesta(b.codigo);
+          Object.assign(b, normalizarEncuesta(null));
+          salvar(); pintar(); window.scrollTo(0, 0);
+          aviso('Encuesta borrada');
+        } catch (ex) { aviso(ex.message); }
+        return;
       case 'tipo':
         p.tipo = btn.dataset.tipo;
         while (p.opciones.length < 2) p.opciones.push('');
         break;
       case 'agregar-op':
-        p.opciones.push(''); salvar();
+        p.opciones.push(''); ensuciar();
         return pintar(`.pregunta-ed[data-i="${i}"] input[data-j="${p.opciones.length - 1}"]`);
       case 'quitar-op':
         p.opciones.splice(+btn.dataset.j, 1);
         break;
       case 'agregar-preg':
-        b.preguntas.push(nuevaPregunta()); salvar();
+        b.preguntas.push(nuevaPregunta()); ensuciar();
         pintar(`.pregunta-ed[data-i="${b.preguntas.length - 1}"] textarea`);
         app.querySelector(`.pregunta-ed[data-i="${b.preguntas.length - 1}"]`)?.scrollIntoView({ block: 'center' });
         return;
@@ -338,34 +472,46 @@ function vistaCrear() {
         break;
       default: return;
     }
-    salvar();
+    ensuciar();
     pintar();
   };
 
-  async function crear() {
-    const err = app.querySelector('#e-crear');
-    const btn = app.querySelector('#crear');
-    const fallo = m => { err.textContent = m; err.hidden = false; err.scrollIntoView({ block: 'center' }); };
+  async function clicGuardar() {
+    if (!tieneContenido(b)) return error('Escribe al menos una pregunta antes de guardar.');
+    error('');
+    ocupado(true, { boton: 'g', t: 'Guardando…' });
+    try {
+      const nueva = await guardarEnServidor();
+      pintar();
+      aviso(nueva ? `Guardada con el código ${fmtCod(b.codigo)}` : 'Cambios guardados');
+    } catch (ex) {
+      error(ex.message);
+      ocupado(false, { boton: 'g' });
+    }
+  }
+
+  async function clicPublicar() {
     const preguntas = b.preguntas.map(p => ({
       texto: p.texto.trim(),
       tipo: p.tipo,
       opciones: p.tipo === 'opciones' ? p.opciones.map(o => o.trim()).filter(Boolean) : [],
     }));
     for (let i = 0; i < preguntas.length; i++) {
-      if (!preguntas[i].texto) return fallo(`A la pregunta ${i + 1} le falta el texto.`);
-      if (preguntas[i].tipo === 'opciones' && preguntas[i].opciones.length < 2) return fallo(`La pregunta ${i + 1} necesita al menos 2 opciones.`);
+      if (!preguntas[i].texto) return error(`A la pregunta ${i + 1} le falta el texto.`);
+      if (preguntas[i].tipo === 'opciones' && preguntas[i].opciones.length < 2) return error(`La pregunta ${i + 1} necesita al menos 2 opciones.`);
     }
     const anf = leer(K_ANF);
-    if (anf && !(await confirmar(`Ya tienes abierta la sala ${anf.codigo}. Si creas otra, dejas de manejar esa. ¿Seguir?`, 'Crear otra'))) return;
-    err.hidden = true;
-    btn.disabled = true; btn.textContent = 'Creando…';
+    if (anf && !(await confirmar(`Ya tienes abierta la sala ${anf.codigo}. Si publicas otra, dejas de manejar esa. ¿Seguir?`, 'Publicar'))) return;
+    error('');
+    ocupado(true, { boton: 'p', t: 'Publicando…' });
     try {
+      if (!b.codigo || b.sucio) await guardarEnServidor();
       const r = await rpc('crear_sala', { p_titulo: b.titulo.trim(), p_preguntas: preguntas });
       guardar(K_ANF, { codigo: r.codigo, token: r.token });
       ir('/anfitrion');
     } catch (ex) {
-      fallo(ex.message);
-      btn.disabled = false; btn.textContent = 'Crear sala';
+      error(ex.message);
+      ocupado(false, { boton: 'p' });
     }
   }
 
@@ -391,7 +537,7 @@ function vistaAnfitrion(gen) {
       if (gen !== generacion) return;
       if (/anfitri/i.test(e.message)) {
         parar(); borrar(K_ANF);
-        return mensaje('Esta sala ya no existe', 'Las salas se borran solas a los 7 días. Crea una nueva.', 'Crear una votación', () => ir('/crear'));
+        return mensaje('Esta sala ya no existe', 'Las salas se borran solas a los 7 días. Publica tu encuesta otra vez.', 'Ir a la encuesta', () => ir('/crear'));
       }
       if (!clave) mensaje('No se pudo abrir la sala', e.message, 'Reintentar', () => refrescar());
       else falloRed(e);
@@ -567,8 +713,8 @@ function vistaAnfitrion(gen) {
           <li><p class="q">${h.numero}. ${esc(h.texto)}</p>
           <p class="g">${h.ganadores.length ? esc(h.ganadores.join(' y ')) : 'Nadie votó'}</p></li>`).join('')}
         </ol>
-        <button class="btn ancho" data-acc="otra">Hacer otra votación</button>
-        <p class="nota">Tus preguntas siguen guardadas en este dispositivo para usarlas otra vez.</p>
+        <button class="btn ancho" data-acc="otra">Volver a la encuesta</button>
+        <p class="nota">La encuesta sigue guardada: puedes editarla o publicarla otra vez.</p>
       </div>`;
     parar();
     return null;
