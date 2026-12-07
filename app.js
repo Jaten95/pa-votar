@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '1.1.0';
+const VERSION = '1.2.0';
 const SUPA_URL = 'https://phascfbkngcliuafraqj.supabase.co';
 const SUPA_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InBoYXNjZmJrbmdjbGl1YWZyYXFqIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTY2NDc5NzksImV4cCI6MjExMjIyMzk3OX0.6eKahsMs6j86vWxP1GStdwyXtM-1DSUiqWy6Ns3ibIw';
 const sb = window.supabase.createClient(SUPA_URL, SUPA_KEY, {
@@ -98,6 +98,29 @@ function confeti() {
     }
     if (t - t0 < 3500) requestAnimationFrame(paso); else c.remove();
   })(t0);
+}
+
+// Sello de lacre con borde irregular; id distinto por copia porque el degradado va dentro del SVG
+function selloSVG(id) {
+  const borde = [], estrella = [];
+  for (let i = 0; i < 60; i++) {
+    const a = (i / 60) * Math.PI * 2;
+    const r = 44 + Math.sin(a * 7) * 1.8 + Math.sin(a * 13 + 1) * 1.1;
+    borde.push(`${(50 + Math.cos(a) * r).toFixed(1)},${(50 + Math.sin(a) * r).toFixed(1)}`);
+  }
+  for (let i = 0; i < 10; i++) {
+    const a = -Math.PI / 2 + (i * Math.PI) / 5, r = i % 2 ? 7 : 16;
+    estrella.push(`${(50 + Math.cos(a) * r).toFixed(1)},${(51 + Math.sin(a) * r).toFixed(1)}`);
+  }
+  return `<svg viewBox="0 0 100 100">
+    <defs><radialGradient id="${id}" cx="38%" cy="32%" r="75%"><stop offset="0" stop-color="#F2687F"/><stop offset=".55" stop-color="#D93A5C"/><stop offset="1" stop-color="#9E2140"/></radialGradient></defs>
+    <polygon points="${borde.join(' ')}" fill="#7E1832" transform="translate(0 3)"/>
+    <polygon points="${borde.join(' ')}" fill="url(#${id})"/>
+    <circle cx="50" cy="50" r="30" fill="none" stroke="#A92647" stroke-width="3.5"/>
+    <circle cx="49.3" cy="49.3" r="30" fill="none" stroke="rgba(255,255,255,.22)" stroke-width="1"/>
+    <polygon points="${estrella.join(' ')}" fill="#FBF7EE" opacity=".92"/>
+    <ellipse cx="34" cy="29" rx="12" ry="5.5" fill="rgba(255,255,255,.22)" transform="rotate(-32 34 29)"/>
+  </svg>`;
 }
 
 function pintarQR(el, texto) {
@@ -584,7 +607,7 @@ function vistaAnfitrion(gen) {
         break;
       case 'cerrar': {
         const faltan = datos.participantes.filter(p => !p.voto).length;
-        if (await confirmar(`Faltan ${plural(faltan, 'persona', 'personas')} por votar. ¿Cerrar esta pregunta con los votos que hay?`, 'Cerrar votación')) accion('cerrar_votacion', {}, btn);
+        if (await confirmar(`${faltan === 1 ? 'Falta' : 'Faltan'} ${plural(faltan, 'persona', 'personas')} por votar. ¿Cerrar esta pregunta con los votos que hay?`, 'Cerrar votación')) accion('cerrar_votacion', {}, btn);
         break;
       }
       case 'siguiente':
@@ -657,26 +680,38 @@ function vistaAnfitrion(gen) {
     const g = d.ganadores || [];
     const top = d.resultados?.[0]?.votos || 0;
     let et, nombre, votos;
-    if (!g.length) { et = 'Sin votos'; nombre = 'Nadie votó'; votos = ''; }
-    else if (g.length === 1) { et = 'Ganó'; nombre = g[0]; votos = plural(top, 'voto', 'votos'); }
-    else { et = 'Empate'; nombre = g.slice(0, -1).join(', ') + ' y ' + g[g.length - 1]; votos = `${plural(top, 'voto', 'votos')} cada uno`; }
+    if (!g.length) { et = 'Esta vez'; nombre = 'Nadie votó'; votos = ''; }
+    else if (g.length === 1) { et = 'Y el ganador es'; nombre = g[0]; votos = plural(top, 'voto', 'votos'); }
+    else { et = 'Hubo empate entre'; nombre = g.slice(0, -1).join(', ') + ' y ' + g[g.length - 1]; votos = `${plural(top, 'voto', 'votos')} cada uno`; }
     const tam = nombre.length <= 8 ? 2.6 : nombre.length <= 14 ? 2.1 : nombre.length <= 26 ? 1.6 : 1.2;
     const ultima = d.numero >= d.total;
     const abierta = d.fase === 'revelado';
     const max = Math.max(1, top);
+    const revelado = `${et} ${nombre}`;
 
     app.innerHTML = `${barra(d)}
       <div class="angosto pila-g">
         <div class="pila"><p class="num-preg">Pregunta ${d.numero} de ${d.total}</p><p class="texto-preg">${esc(d.pregunta.texto)}</p></div>
         <div>
-          <div class="escena-sobre">
-            <button class="sobre${abierta ? ' abierto quieto' : ''}" aria-label="Abrir el sobre con el ganador">
-              <span class="atras"></span>
-              <span class="tarjeta"><span class="et">${et}</span><span class="ganador" style="font-size:${tam}rem">${esc(nombre)}</span><span class="votos">${votos}</span></span>
-              <span class="frente"></span><span class="solapa"></span><span class="lacre" aria-hidden="true">★</span>
-            </button>
+          <div class="escena-sobre${abierta ? ' abierta listo quieto' : ''}">
+            <div class="rayos" aria-hidden="true"></div>
+            <div class="flota">
+              <button class="sobre" aria-label="${esc(abierta ? revelado : 'Abrir el sobre con el ganador')}">
+                <span class="atras"></span>
+                <span class="tarjeta"><span class="marco">
+                  <span class="et">${et}</span>
+                  <span class="ganador" style="font-size:${tam}rem">${esc(nombre)}</span>
+                  <span class="votos">${votos}</span>
+                </span></span>
+                <span class="bolsillo"><span class="izq"></span><span class="der"></span><span class="borde"></span><span class="fondo"></span></span>
+                <span class="solapa-sombra"></span>
+                <span class="solapa"><span class="cara fuera"></span><span class="cara dentro"></span></span>
+                <span class="sello" aria-hidden="true"><span class="mitad izq">${selloSVG('si')}</span><span class="mitad der">${selloSVG('sd')}</span></span>
+              </button>
+            </div>
+            <div class="sombra-sobre" aria-hidden="true"></div>
           </div>
-          <p class="toca"${abierta ? ' hidden' : ''}>Toca el sobre</p>
+          <p class="toca"${abierta ? ' hidden' : ''}>Toca el sobre para ver quién ganó</p>
         </div>
         <div class="despues pila-g${abierta ? ' ver' : ''}">
           <section class="caja"><h2 class="contador">Votos</h2>
@@ -688,17 +723,22 @@ function vistaAnfitrion(gen) {
         </div>
       </div>`;
 
+    const escena = app.querySelector('.escena-sobre');
     const sobre = app.querySelector('.sobre');
     const despues = app.querySelector('.despues');
     if (!abierta) despues.querySelectorAll('button').forEach(x => { x.tabIndex = -1; });
     sobre.onclick = async () => {
-      if (sobre.classList.contains('abierto')) return;
-      sobre.classList.add('abierto');
+      if (escena.classList.contains('abierta')) return;
+      // se parte el sello, se abre la solapa y sube la tarjeta; luego brillo, rayos y confeti
+      escena.classList.add('abierta');
       app.querySelector('.toca').hidden = true;
       accion('abrir_sobre', {});
-      await tarda(sinMovimiento() ? 0 : 1250);
+      const rapido = sinMovimiento();
+      await tarda(rapido ? 0 : 1750);
+      escena.classList.add('listo');
+      sobre.setAttribute('aria-label', revelado);
       if (g.length) confeti();
-      await tarda(sinMovimiento() ? 0 : 450);
+      await tarda(rapido ? 0 : 600);
       despues.classList.add('ver');
       despues.querySelectorAll('button').forEach(x => { x.tabIndex = 0; });
     };
@@ -810,13 +850,13 @@ function vistaParticipante(gen) {
       </div>
       <div class="pie-fijo"><div><button class="btn ancho" id="votar" disabled>Votar</button></div></div>`;
 
-    let elegida = null;
+    let elegida = null, elegidaTxt = '';
     const btn = app.querySelector('#votar');
     app.querySelectorAll('.opcion').forEach(op => {
       op.onclick = () => {
         app.querySelectorAll('.opcion').forEach(x => x.setAttribute('aria-pressed', String(x === op)));
         elegida = op.dataset.clave;
-        const label = op.querySelector('.txt').textContent;
+        const label = elegidaTxt = op.querySelector('.txt').textContent;
         btn.textContent = `Votar por ${label.length > 22 ? label.slice(0, 21) + '…' : label}`;
         btn.disabled = false;
       };
@@ -828,7 +868,9 @@ function vistaParticipante(gen) {
         await rpc('votar', { p_codigo: yo.codigo, p_token: yo.token, p_opcion: elegida });
         votadoEn = q.id;
         clave = `espera:${d.numero}:v`;
-        actualizar = parEspera(d, true, true);
+        const dv = { ...d, gente: (d.gente || []).map(p => (p.yo ? { ...p, voto: true } : p)) };
+        actualizar = parEspera(dv, true, true, elegidaTxt);
+        actualizar(dv);
         refrescar();
       } catch (e) {
         if (/cerr/i.test(e.message)) { aviso(e.message); refrescar(); return; }
@@ -839,14 +881,51 @@ function vistaParticipante(gen) {
     return null;
   }
 
-  function parEspera(d, voto, animar) {
+  function parEspera(d, voto, animar, miVotoLocal = '') {
+    const q = d.pregunta || {};
     app.innerHTML = `${barra(d)}
-      <div class="espera">
-        ${voto ? `<div class="urna-ico ${animar ? 'cae' : 'dentro'}" aria-hidden="true"><div class="papelito">✕</div><div class="ranura"></div><div class="caja-u"></div></div>` : ''}
-        <h2>${voto ? 'Tu voto quedó guardado' : 'Esta pregunta se cerró antes de tu voto'}</h2>
-        <p class="puntos">Esperando a que el anfitrión avance</p>
+      <div class="espera2">
+        <div class="contexto"><p class="num-preg">Pregunta ${d.numero} de ${d.total}</p><p class="preg-chica">${esc(q.texto || '')}</p></div>
+        <div class="ilus" id="ilus" aria-hidden="true"></div>
+        <div id="mi-voto"></div>
+        <h2 id="t-espera"></h2>
+        <p class="sub-espera"><span id="s-espera"></span><span class="tres" aria-hidden="true"><i></i><i></i><i></i></span></p>
+        <section class="quien" id="quien" hidden><p class="suave" id="cuenta"></p><div class="fichas" id="fichas"></div></section>
       </div>`;
-    return null;
+    const $ = s => app.querySelector(s);
+    const html = (el, v) => { if (el.dataset.firma !== v) { el.innerHTML = v; el.dataset.firma = v; } };
+    const texto = (el, v) => { if (el.textContent !== v) el.textContent = v; };
+    let ilus = null;
+
+    return d2 => {
+      const fase = d2.fase;
+      // Dibujo: la urna mientras votan; el mini sobre cuando ya votaron todos, que se abre cuando el anfitrión lo abre
+      const tipo = fase === 'votando' ? 'urna' : 'sobre';
+      if (tipo !== ilus) {
+        $('#ilus').innerHTML = tipo === 'urna'
+          ? `<div class="urna2${voto && animar && ilus === null ? ' cae' : ''}"><div class="papeleta"></div><div class="tapa"></div><div class="cuerpo"><span class="emblema">★</span></div></div>`
+          : `<div class="mini-sobre${fase === 'revelado' ? ' abierto quieto' : ''}"><span class="ms-atras"></span><span class="ms-carta">★</span><span class="ms-frente"></span><span class="ms-solapa"><i></i><i></i></span><span class="ms-sello"></span></div>`;
+        ilus = tipo;
+      } else if (fase === 'revelado') {
+        $('.mini-sobre')?.classList.add('abierto');
+      }
+
+      const label = d2.mi_voto || miVotoLocal;
+      html($('#mi-voto'), voto && label ? `<div class="mi-voto"><span class="x" aria-hidden="true"></span><span>Votaste por <strong>${esc(label)}</strong></span></div>` : '');
+      texto($('#t-espera'), !voto ? 'Esta pregunta se cerró antes de tu voto'
+        : fase === 'votando' ? 'Tu voto quedó guardado'
+        : fase === 'sobre' ? 'Ya votaron todos'
+        : 'El anfitrión ya abrió el sobre');
+      texto($('#s-espera'), fase === 'votando' ? 'Esperando a que voten los demás'
+        : fase === 'sobre' ? 'Esperando a que el anfitrión abra el sobre'
+        : 'Esperando a que el anfitrión avance');
+
+      const gente = d2.gente || [];
+      const faltan = gente.filter(p => !p.voto).length;
+      $('#quien').hidden = fase !== 'votando' || !gente.length;
+      texto($('#cuenta'), faltan ? `${faltan === 1 ? 'Falta' : 'Faltan'} ${plural(faltan, 'persona', 'personas')} por votar` : 'Ya votaron todos');
+      html($('#fichas'), gente.map(p => `<span class="ficha${p.voto ? ' si' : ''}">${esc(p.nombre)}${p.yo ? ' (tú)' : ''}</span>`).join(''));
+    };
   }
 
   function parFin(d) {

@@ -327,7 +327,7 @@ end $$;
 
 create or replace function public.estado_participante(p_codigo text, p_token text) returns jsonb
 language plpgsql security definer set search_path = public as $$
-declare s public.salas; p public.participantes; v_q public.preguntas; v_total int; v_ya boolean; r jsonb;
+declare s public.salas; p public.participantes; v_q public.preguntas; v_total int; v_mi text; r jsonb;
 begin
   select * into s from public.salas where codigo = upper(trim(p_codigo));
   if not found then return jsonb_build_object('error', 'sala'); end if;
@@ -345,10 +345,22 @@ begin
       from public.participantes where sala_id = s.id and activo));
   elsif s.estado = 'votando' and p.activo then
     select * into v_q from public.preguntas where sala_id = s.id and orden = s.pregunta_actual;
-    v_ya := exists (select 1 from public.votos where pregunta_id = v_q.id and participante_id = p.id);
-    r := r || jsonb_build_object('ya_vote', v_ya, 'pregunta', jsonb_build_object(
-      'id', v_q.id, 'texto', v_q.texto, 'tipo', v_q.tipo,
-      'opciones', case when s.fase = 'votando' and not v_ya then public._opciones(v_q.id) else '[]'::jsonb end));
+    select opcion into v_mi from public.votos where pregunta_id = v_q.id and participante_id = p.id;
+    r := r || jsonb_build_object(
+      'ya_vote', v_mi is not null,
+      -- solo su propio voto; nunca el de los demás
+      'mi_voto', case when v_mi is null then null
+                      when v_q.tipo = 'opciones' then v_q.opciones ->> (v_mi::int)
+                      else (select nombre from public.participantes where id::text = v_mi) end,
+      -- quién ya votó (no por qué votó)
+      'gente', (select coalesce(jsonb_agg(jsonb_build_object(
+                  'nombre', x.nombre, 'yo', x.id = p.id,
+                  'voto', exists (select 1 from public.votos v where v.pregunta_id = v_q.id and v.participante_id = x.id)
+                ) order by x.unido), '[]'::jsonb)
+                from public.participantes x where x.sala_id = s.id and x.activo),
+      'pregunta', jsonb_build_object(
+        'id', v_q.id, 'texto', v_q.texto, 'tipo', v_q.tipo,
+        'opciones', case when s.fase = 'votando' and v_mi is null then public._opciones(v_q.id) else '[]'::jsonb end));
   end if;
   return r;
 end $$;

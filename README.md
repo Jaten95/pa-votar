@@ -14,8 +14,9 @@ Para usarla: https://jaten95.github.io/pa-votar/
 3. **Sala**: aparece un código de 5 letras y un QR. La gente entra con el código y su nombre. El anfitrión puede sacar a quien no deba estar.
 4. **Iniciar**: desde ahí nadie más puede entrar; solo votan los que ya estaban.
 5. **Votar**: cada uno marca su opción. Cuando votan todos, al anfitrión le sale el sobre. Si alguien no vota, el anfitrión puede cerrar la pregunta o sacarlo.
-6. **Sobre**: el anfitrión lo toca, sale el ganador (o el empate) y los votos de cada opción.
-7. **Siguiente**: a todos les llega la pregunta nueva. Mientras el anfitrión no avance, los que ya votaron ven "Esperando a que el anfitrión avance".
+6. **Sobre**: el anfitrión lo toca, se parte el sello, sale la tarjeta con el ganador (o el empate) y los votos de cada opción.
+7. **Espera**: cada participante ve por quién votó y quién falta por votar (no por qué votaron los demás). Cuando votan todos le sale un sobre cerrado, que se abre en su pantalla cuando el anfitrión abre el suyo.
+8. **Siguiente**: a todos les llega la pregunta nueva. Mientras el anfitrión no avance, ven "Esperando a que el anfitrión avance".
 
 Al final el anfitrión ve el resumen con el ganador de cada pregunta. Los votos son secretos: nadie ve quién votó por qué.
 
@@ -39,5 +40,6 @@ supabase/esquema.sql   tablas y funciones de la base (ya aplicadas en el proyect
 
 ## Versiones
 
+- 1.2.0: sobre nuevo (sello de lacre que se parte, forro por dentro, tarjeta enmarcada, rayos de luz) y pantalla de espera con la papeleta entrando a la urna, "Votaste por…", quién falta por votar y un mini sobre que se abre cuando el anfitrión lo abre.
 - 1.1.0: encuestas guardadas con código para abrirlas desde cualquier dispositivo y publicarlas cuando quieras.
 - 1.0.0: primera versión.
