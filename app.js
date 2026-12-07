@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '1.5.0';
+const VERSION = '1.6.0';
 const SUPA_URL = 'https://phascfbkngcliuafraqj.supabase.co';
 const SUPA_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InBoYXNjZmJrbmdjbGl1YWZyYXFqIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTY2NDc5NzksImV4cCI6MjExMjIyMzk3OX0.6eKahsMs6j86vWxP1GStdwyXtM-1DSUiqWy6Ns3ibIw';
 const sb = window.supabase.createClient(SUPA_URL, SUPA_KEY, {
@@ -320,9 +320,11 @@ function vistaInicio() {
       <p>Crea tus preguntas, comparte el código y abre el sobre para ver quién ganó.</p>
     </header>
     <div class="pila-g">
-      ${yo ? `<div class="caja pila"><p>Estás en la sala <strong>${esc(yo.codigo)}</strong> como ${esc(yo.nombre)}.</p>
+      ${yo ? `<div class="caja pila sesion"><button class="cerrar-x" data-acc="salir-yo" aria-label="Salir de la sala ${esc(yo.codigo)}"><svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><path d="M5 5 L15 15 M15 5 L5 15" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg></button>
+        <p>Estás en la sala <strong>${esc(yo.codigo)}</strong> como ${esc(yo.nombre)}.</p>
         <button class="btn ancho oro" data-ir="/sala">Volver a la votación</button></div>` : ''}
-      ${anf ? `<div class="caja pila"><p>Tienes abierta la sala <strong>${esc(anf.codigo)}</strong>.</p>
+      ${anf ? `<div class="caja pila sesion"><button class="cerrar-x" data-acc="salir-anf" aria-label="Dejar la sala ${esc(anf.codigo)}"><svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><path d="M5 5 L15 15 M15 5 L5 15" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg></button>
+        <p>Tienes abierta la sala <strong>${esc(anf.codigo)}</strong>.</p>
         <button class="btn ancho oro" data-ir="/anfitrion">Volver a mi sala</button></div>` : ''}
       <form id="f-unirse" class="pila" novalidate>
         <h2>Unirme a una votación</h2>
@@ -350,6 +352,25 @@ function vistaInicio() {
         </form>
       </section>
     </div>`;
+
+  // La X de cada tarjeta: salir de la sala donde voto, o dejar de manejar la sala que abrí
+  app.onclick = async e => {
+    const b = e.target.closest('[data-acc]');
+    if (!b) return;
+    if (b.dataset.acc === 'salir-yo' && yo) {
+      if (!(await confirmar(`¿Salir de la sala ${yo.codigo}? Si la votación ya empezó, no podrás volver a entrar.`, 'Salir'))) return;
+      rpc('salir', { p_codigo: yo.codigo, p_token: yo.token }).catch(() => {});
+      borrar(K_YO);
+      aviso(`Saliste de la sala ${yo.codigo}`);
+      vistaInicio();
+    }
+    if (b.dataset.acc === 'salir-anf' && anf) {
+      if (!(await confirmar(`¿Dejar la sala ${anf.codigo}? Este dispositivo deja de manejarla y no podrás volver como anfitrión.`, 'Dejar la sala'))) return;
+      borrar(K_ANF);
+      aviso(`Dejaste la sala ${anf.codigo}`);
+      vistaInicio();
+    }
+  };
 
   const fa = app.querySelector('#f-abrir');
   fa.onsubmit = e => {

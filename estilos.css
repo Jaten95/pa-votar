@@ -99,6 +99,16 @@ label.campo > span { display: block; font-weight: 700; margin-bottom: 6px; }
 textarea.entrada { min-height: 72px; resize: vertical; }
 .entrada.codigo { background: var(--sol-claro); text-transform: uppercase; letter-spacing: .3em; font-weight: 800; font-size: 1.6rem; text-align: center; }
 
+.sesion { position: relative; }
+.sesion > p { margin-top: 0; padding: 8px 48px 0 0; }
+.cerrar-x {
+  position: absolute; top: 12px; right: 12px; width: 40px; height: 40px; padding: 0;
+  display: grid; place-items: center;
+  border: var(--borde); border-radius: 50%; background: var(--blanco); color: var(--tinta);
+  box-shadow: 2px 2px 0 var(--tinta);
+}
+.cerrar-x:hover { background: var(--sol-claro); }
+.cerrar-x:active { transform: translate(2px, 2px); box-shadow: none; }
 .caja { background: var(--blanco); border: var(--borde); border-radius: 18px; box-shadow: var(--sombra-g); padding: 18px; }
 .error { color: var(--rojo); font-weight: 700; }
 .separador { display: flex; align-items: center; gap: 12px; font-weight: 700; }
