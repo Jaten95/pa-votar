@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '1.12.0';
+const VERSION = '1.12.1';
 const SUPA_URL = 'https://phascfbkngcliuafraqj.supabase.co';
 const SUPA_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InBoYXNjZmJrbmdjbGl1YWZyYXFqIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTY2NDc5NzksImV4cCI6MjExMjIyMzk3OX0.6eKahsMs6j86vWxP1GStdwyXtM-1DSUiqWy6Ns3ibIw';
 const sb = window.supabase.createClient(SUPA_URL, SUPA_KEY, {
@@ -210,7 +210,6 @@ const etiquetaPregunta = d => (d.ronda > 1
   ? `${d.ronda === 2 ? 'Desempate' : `Desempate ${d.ronda - 1}`} de la pregunta ${d.numero}`
   : `Pregunta ${d.numero} de ${d.total}`);
 const enlaceSala = codigo => `${location.origin}${location.pathname}?sala=${codigo}`;
-const textoEnlace = () => (location.host + location.pathname).replace(/\/(index\.html)?$/, '');
 
 /* ───────── sincronización: Realtime avisa, y si se cae, se consulta cada pocos segundos ───────── */
 
@@ -980,7 +979,7 @@ function vistaAnfitrion(gen) {
       <div class="sala-grid">
         <div class="pila-g">
           <div class="invitacion">
-            <div><p>Código para entrar</p><div class="cod">${esc(d.codigo)}</div><p class="url">${esc(textoEnlace())}</p></div>
+            <div><p>Código para entrar</p><div class="cod">${esc(d.codigo)}</div></div>
             <div class="qr" role="img" aria-label="Código QR para entrar a la sala"></div>
           </div>
           <div class="pila">
