@@ -8,7 +8,7 @@ Para usarla: https://jaten95.github.io/pa-votar/
 
 1. **Encuesta**: el anfitrión escribe las preguntas. Cada una puede tener opciones escritas a mano o ser "votar por la gente" (las opciones son los nombres de quienes están en la sala).
    - **Guardar** la sube a Supabase y da un código de 8 letras (tipo `K7MQ-2XPA`). Con ese código se abre desde cualquier celular o PC, se edita y se vuelve a guardar. Se puede guardar incompleta.
-   - En el inicio salen las encuestas guardadas desde ese dispositivo, y hay un campo para abrir cualquiera con su código.
+   - En el inicio, "Mis encuestas" abre la lista de las guardadas o abiertas en ese dispositivo (la que estás editando dice "Seguir editando"); ahí mismo hay un campo para abrir cualquiera con su código.
    - Solo el código la protege: quien lo tenga puede abrirla, editarla, publicarla o borrarla.
 2. **Publicar**: guarda la encuesta y abre una sala con esas preguntas. La encuesta sigue guardada para publicarla otra vez.
 3. **Sala**: aparece un código de 5 letras y un QR. La gente entra con el código y su nombre. El anfitrión puede sacar a quien no deba estar.
@@ -46,6 +46,7 @@ supabase/esquema.sql   tablas y funciones de la base (ya aplicadas en el proyect
 
 ## Versiones
 
+- 1.8.0: botones "Crear encuesta" y "Mis encuestas" en el inicio; la lista y "Abrir con código" pasan a su propia página.
 - 1.7.0: "Crear una encuesta nueva" arriba; la que estás editando se marca en la lista con "Seguir editando".
 - 1.6.0: X en las tarjetas del inicio para salir de la sala donde votas o dejar la que manejas.
 - 1.5.0: diseño nuevo "Verbena" (banderines, boletas de rifa, urna, sobre de correo aéreo).
