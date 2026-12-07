@@ -1,0 +1,17 @@
+name: Mantener vivo Supabase
+# Supabase pausa los proyectos gratis si pasan 7 días sin consultas. Esto llama cada 3 días la función ping (solo responde 1).
+# GitHub apaga las tareas programadas de un repositorio que pasa 60 días sin cambios: si pasa, se prende otra vez en Actions.
+on:
+  schedule:
+    - cron: '41 14 */3 * *'
+  workflow_dispatch:
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Consulta mínima
+        env:
+          URL: https://phascfbkngcliuafraqj.supabase.co/rest/v1/rpc/ping
+          KEY: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InBoYXNjZmJrbmdjbGl1YWZyYXFqIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTY2NDc5NzksImV4cCI6MjExMjIyMzk3OX0.6eKahsMs6j86vWxP1GStdwyXtM-1DSUiqWy6Ns3ibIw
+        run: |
+          curl -fsS -X POST "$URL" -H "apikey: $KEY" -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" -d '{}'

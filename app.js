@@ -1,0 +1,734 @@
+'use strict';
+
+const VERSION = '1.0.0';
+const SUPA_URL = 'https://phascfbkngcliuafraqj.supabase.co';
+const SUPA_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InBoYXNjZmJrbmdjbGl1YWZyYXFqIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTY2NDc5NzksImV4cCI6MjExMjIyMzk3OX0.6eKahsMs6j86vWxP1GStdwyXtM-1DSUiqWy6Ns3ibIw';
+const sb = window.supabase.createClient(SUPA_URL, SUPA_KEY, {
+  auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+});
+
+const K_ANF = 'pv:anfitrion';   // { codigo, token } de la sala que manejo
+const K_YO = 'pv:yo';           // { codigo, token, nombre } de la sala donde voto
+const K_BORRADOR = 'pv:borrador';
+const K_NOMBRE = 'pv:nombre';
+
+const app = document.getElementById('app');
+document.getElementById('version').textContent = 'v' + VERSION;
+
+/* ───────── utilidades ───────── */
+
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const leer = k => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } };
+const guardar = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* sin almacenamiento */ } };
+const borrar = k => { try { localStorage.removeItem(k); } catch { /* nada */ } };
+const tarda = ms => new Promise(r => setTimeout(r, ms));
+const sinMovimiento = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+const plural = (n, uno, varios) => `${n} ${n === 1 ? uno : varios}`;
+const SIN_RED = 'Sin conexión. Revisa tu internet e intenta otra vez.';
+
+async function rpc(fn, args = {}) {
+  let res;
+  try { res = await sb.rpc(fn, args); } catch { throw new Error(SIN_RED); }
+  if (res.error) {
+    const m = res.error.message || '';
+    if (!res.error.code && /fetch|network|load failed/i.test(m)) throw new Error(SIN_RED);
+    throw new Error(m || 'Algo falló. Intenta otra vez.');
+  }
+  return res.data;
+}
+
+function aviso(msg) {
+  const d = document.createElement('div');
+  d.textContent = msg;
+  document.getElementById('avisos').append(d);
+  setTimeout(() => d.remove(), 4000);
+}
+
+function confirmar(texto, si = 'Sí', no = 'Cancelar') {
+  return new Promise(res => {
+    const quien = document.activeElement;
+    const d = document.createElement('div');
+    d.className = 'modal-fondo';
+    d.innerHTML = `<div class="modal" role="dialog" aria-modal="true"><p>${esc(texto)}</p>
+      <div class="fila"><button class="btn sec" data-r="0">${esc(no)}</button><button class="btn" data-r="1">${esc(si)}</button></div></div>`;
+    const cerrar = v => { d.remove(); document.removeEventListener('keydown', tecla); quien?.focus?.(); res(v); };
+    const tecla = e => { if (e.key === 'Escape') cerrar(false); };
+    d.addEventListener('click', e => {
+      const b = e.target.closest('[data-r]');
+      if (b) cerrar(b.dataset.r === '1'); else if (e.target === d) cerrar(false);
+    });
+    document.addEventListener('keydown', tecla);
+    document.body.append(d);
+    d.querySelector('[data-r="1"]').focus();
+  });
+}
+
+function cargando() { return '<p class="suave puntos" style="padding-top:30vh;text-align:center">Cargando</p>'; }
+
+function mensaje(titulo, texto, boton, alTocar) {
+  app.innerHTML = `<div class="espera pila"><h2>${esc(titulo)}</h2><p>${esc(texto)}</p>
+    ${boton ? `<p style="margin-top:26px"><button class="btn" id="msg-btn">${esc(boton)}</button></p>` : ''}</div>`;
+  if (boton) app.querySelector('#msg-btn').onclick = alTocar;
+}
+
+function confeti() {
+  if (sinMovimiento()) return;
+  const c = document.createElement('canvas');
+  c.className = 'confeti';
+  document.body.append(c);
+  const ctx = c.getContext('2d');
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const W = c.width = innerWidth * dpr, H = c.height = innerHeight * dpr;
+  const colores = ['#E9B949', '#D93A5C', '#FBF7EE', '#7ED3B2', '#9C8CFF'];
+  const ps = Array.from({ length: 150 }, (_, i) => ({
+    x: W / 2 + (Math.random() - 0.5) * W * 0.25, y: H * 0.4,
+    vx: (Math.random() - 0.5) * 16 * dpr, vy: (-Math.random() * 15 - 7) * dpr,
+    w: (6 + Math.random() * 6) * dpr, h: (3 + Math.random() * 4) * dpr,
+    a: Math.random() * 6, va: (Math.random() - 0.5) * 0.35, col: colores[i % colores.length],
+  }));
+  const t0 = performance.now();
+  (function paso(t) {
+    ctx.clearRect(0, 0, W, H);
+    for (const p of ps) {
+      p.vy += 0.42 * dpr; p.vx *= 0.99; p.x += p.vx; p.y += p.vy; p.a += p.va;
+      ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.a);
+      ctx.fillStyle = p.col; ctx.fillRect(-p.w / 2, -p.h / 2, p.w, p.h);
+      ctx.restore();
+    }
+    if (t - t0 < 3500) requestAnimationFrame(paso); else c.remove();
+  })(t0);
+}
+
+function pintarQR(el, texto) {
+  if (!el) return;
+  if (!window.qrcode) { el.remove(); return; }
+  const qr = window.qrcode(0, 'M');
+  qr.addData(texto);
+  qr.make();
+  el.innerHTML = qr.createSvgTag({ cellSize: 4, margin: 0, scalable: true });
+}
+
+const enlaceSala = codigo => `${location.origin}${location.pathname}?sala=${codigo}`;
+const textoEnlace = () => (location.host + location.pathname).replace(/\/(index\.html)?$/, '');
+
+/* ───────── sincronización: Realtime avisa, y si se cae, se consulta cada pocos segundos ───────── */
+
+const sync = { canal: null, timer: null, fn: null, corriendo: false, otra: false, conectado: false };
+
+function escuchar(codigo, fn) {
+  parar();
+  sync.fn = fn;
+  sync.canal = sb.channel('sala:' + codigo, { config: { private: false } })
+    .on('broadcast', { event: 'cambio' }, () => refrescar())
+    .subscribe(estado => {
+      const antes = sync.conectado;
+      sync.conectado = estado === 'SUBSCRIBED';
+      if (sync.conectado && !antes) refrescar();
+    });
+  refrescar();
+  programar();
+}
+
+function programar() {
+  clearTimeout(sync.timer);
+  if (!sync.fn) return;
+  sync.timer = setTimeout(() => { refrescar(); programar(); }, sync.conectado ? 8000 : 2500);
+}
+
+async function refrescar() {
+  if (!sync.fn) return;
+  if (sync.corriendo) { sync.otra = true; return; }
+  sync.corriendo = true;
+  try { await sync.fn(); } catch (e) { console.error(e); }
+  sync.corriendo = false;
+  if (sync.otra) { sync.otra = false; refrescar(); }
+}
+
+function parar() {
+  sync.fn = null;
+  sync.otra = false;
+  sync.conectado = false;
+  clearTimeout(sync.timer);
+  if (sync.canal) { sb.removeChannel(sync.canal); sync.canal = null; }
+}
+
+document.addEventListener('visibilitychange', () => { if (!document.hidden) refrescar(); });
+
+// Muestra "sin conexión" una sola vez mientras dure el corte
+let avisadoSinRed = false;
+function falloRed(e) {
+  if (!avisadoSinRed) { avisadoSinRed = true; aviso(e.message); }
+}
+function redOk() { avisadoSinRed = false; }
+
+/* ───────── rutas ───────── */
+
+let generacion = 0;
+let codigoInvitacion = '';
+const ruta = () => location.hash.slice(1) || '/';
+
+function ir(r) {
+  if (ruta() === r) enrutar(); else location.hash = r;
+}
+
+function enrutar() {
+  parar();
+  const gen = ++generacion;
+  app.onclick = app.oninput = app.onsubmit = app.onkeydown = null;
+  app.classList.remove('ancho');
+  window.scrollTo(0, 0);
+  const r = ruta();
+  if (r === '/crear') return vistaCrear();
+  if (r === '/anfitrion') return vistaAnfitrion(gen);
+  if (r === '/sala') return vistaParticipante(gen);
+  return vistaInicio();
+}
+
+window.addEventListener('hashchange', enrutar);
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-ir]');
+  if (b) { e.preventDefault(); ir(b.dataset.ir); }
+});
+
+/* ───────── inicio ───────── */
+
+function vistaInicio() {
+  const anf = leer(K_ANF), yo = leer(K_YO);
+  app.innerHTML = `
+    <header class="marca">
+      <h1>Pa<span class="tilde">'</span><br>votar</h1>
+      <p>Crea tus preguntas, comparte el código y abre el sobre para ver quién ganó.</p>
+    </header>
+    <div class="pila-g">
+      ${yo ? `<div class="caja pila"><p>Estás en la sala <strong>${esc(yo.codigo)}</strong> como ${esc(yo.nombre)}.</p>
+        <button class="btn ancho oro" data-ir="/sala">Volver a la votación</button></div>` : ''}
+      ${anf ? `<div class="caja pila"><p>Tienes abierta la sala <strong>${esc(anf.codigo)}</strong>.</p>
+        <button class="btn ancho oro" data-ir="/anfitrion">Volver a mi sala</button></div>` : ''}
+      <form id="f-unirse" class="pila" novalidate>
+        <h2>Unirme a una votación</h2>
+        <label class="campo"><span>Código de la sala</span>
+          <input class="entrada codigo" name="codigo" maxlength="5" autocomplete="off" autocapitalize="characters" spellcheck="false" value="${esc(codigoInvitacion)}"></label>
+        <label class="campo"><span>Tu nombre</span>
+          <input class="entrada" name="nombre" maxlength="30" autocomplete="nickname" value="${esc(leer(K_NOMBRE) || '')}"></label>
+        <p class="error" id="e-unirse" hidden></p>
+        <button class="btn ancho" type="submit">Entrar a la sala</button>
+      </form>
+      <div class="separador">o</div>
+      <div class="pila">
+        <button class="btn ancho sec" data-ir="/crear">Crear una votación</button>
+        <p class="nota">Tú escribes las preguntas, decides quién se queda y abres el sobre con el ganador.</p>
+      </div>
+    </div>`;
+
+  const f = app.querySelector('#f-unirse');
+  const err = app.querySelector('#e-unirse');
+  if (codigoInvitacion) f.nombre.focus();
+  f.codigo.oninput = () => { f.codigo.value = f.codigo.value.toUpperCase().replace(/[^A-Z0-9]/g, ''); };
+  f.onsubmit = async e => {
+    e.preventDefault();
+    const codigo = f.codigo.value.trim().toUpperCase();
+    const nombre = f.nombre.value.trim();
+    const fallo = m => { err.textContent = m; err.hidden = false; };
+    if (codigo.length !== 5) return fallo('El código tiene 5 letras o números.');
+    if (!nombre) return fallo('Escribe tu nombre.');
+    err.hidden = true;
+    const btn = f.querySelector('button[type=submit]');
+    btn.disabled = true; btn.textContent = 'Entrando…';
+    try {
+      const r = await rpc('unirse', { p_codigo: codigo, p_nombre: nombre });
+      guardar(K_YO, { codigo: r.codigo, token: r.token, nombre: r.nombre });
+      guardar(K_NOMBRE, r.nombre);
+      codigoInvitacion = '';
+      ir('/sala');
+    } catch (ex) {
+      fallo(ex.message);
+      btn.disabled = false; btn.textContent = 'Entrar a la sala';
+    }
+  };
+}
+
+/* ───────── crear preguntas ───────── */
+
+const nuevaPregunta = () => ({ texto: '', tipo: 'opciones', opciones: ['', ''] });
+
+function vistaCrear() {
+  const b = leer(K_BORRADOR) || { titulo: '', preguntas: [] };
+  if (!Array.isArray(b.preguntas) || !b.preguntas.length) b.preguntas = [nuevaPregunta()];
+  const salvar = () => guardar(K_BORRADOR, b);
+
+  function pintar(enfocar) {
+    app.innerHTML = `
+      <div class="barra"><button class="enlace" data-ir="/">Volver</button><span>${plural(b.preguntas.length, 'pregunta', 'preguntas')}</span></div>
+      <div class="pila-g">
+        <div class="pila"><h2>Tus preguntas</h2><p class="suave">Se guardan en este dispositivo mientras las escribes.</p></div>
+        <label class="campo"><span>Nombre de la votación <span class="suave">(opcional)</span></span>
+          <input class="entrada" id="titulo" maxlength="80" value="${esc(b.titulo)}" placeholder="Premios de fin de año"></label>
+        ${b.preguntas.map((p, i) => `
+          <section class="pregunta-ed" data-i="${i}">
+            <div class="cabeza"><h3>Pregunta ${i + 1}</h3>${b.preguntas.length > 1 ? '<button class="enlace" data-acc="quitar-preg">Quitar</button>' : ''}</div>
+            <textarea class="entrada" data-campo="texto" maxlength="200" rows="2" aria-label="Texto de la pregunta ${i + 1}" placeholder="¿Quién es el más puntual?">${esc(p.texto)}</textarea>
+            <div class="tipo" role="group" aria-label="Por qué se vota en la pregunta ${i + 1}">
+              <button type="button" data-acc="tipo" data-tipo="opciones" aria-pressed="${p.tipo === 'opciones'}">Opciones que escribo</button>
+              <button type="button" data-acc="tipo" data-tipo="participantes" aria-pressed="${p.tipo === 'participantes'}">Votar por la gente</button>
+            </div>
+            ${p.tipo === 'opciones' ? `
+              <div>${p.opciones.map((o, j) => `
+                <div class="opcion-ed">
+                  <input class="entrada" data-campo="opcion" data-j="${j}" maxlength="80" value="${esc(o)}" placeholder="Opción ${j + 1}" aria-label="Opción ${j + 1}">
+                  ${p.opciones.length > 2 ? `<button class="quitar" data-acc="quitar-op" data-j="${j}" aria-label="Quitar opción ${j + 1}">×</button>` : ''}
+                </div>`).join('')}
+              </div>
+              <button class="btn chico sec mt" data-acc="agregar-op">Agregar opción</button>`
+            : '<p class="nota">Las opciones serán los nombres de quienes estén en la sala al iniciar.</p>'}
+          </section>`).join('')}
+        <button class="btn ancho sec" data-acc="agregar-preg">Agregar pregunta</button>
+        <p class="error" id="e-crear" hidden></p>
+      </div>
+      <div class="pie-fijo"><div><button class="btn ancho" id="crear">Crear sala</button></div></div>`;
+    if (enfocar) app.querySelector(enfocar)?.focus();
+  }
+
+  app.oninput = e => {
+    const t = e.target;
+    if (t.id === 'titulo') { b.titulo = t.value; salvar(); return; }
+    const sec = t.closest('.pregunta-ed');
+    if (!sec) return;
+    const p = b.preguntas[+sec.dataset.i];
+    if (t.dataset.campo === 'texto') p.texto = t.value;
+    if (t.dataset.campo === 'opcion') p.opciones[+t.dataset.j] = t.value;
+    salvar();
+  };
+
+  app.onkeydown = e => {
+    // Enter en una opción salta a la siguiente (o crea una nueva)
+    const t = e.target;
+    if (e.key !== 'Enter' || t.dataset.campo !== 'opcion') return;
+    e.preventDefault();
+    const i = +t.closest('.pregunta-ed').dataset.i, j = +t.dataset.j, p = b.preguntas[i];
+    if (j === p.opciones.length - 1) { p.opciones.push(''); salvar(); pintar(); }
+    app.querySelector(`.pregunta-ed[data-i="${i}"] input[data-j="${j + 1}"]`)?.focus();
+  };
+
+  app.onclick = async e => {
+    if (e.target.closest('#crear')) return crear();
+    const btn = e.target.closest('[data-acc]');
+    if (!btn) return;
+    const sec = btn.closest('.pregunta-ed');
+    const i = sec ? +sec.dataset.i : -1;
+    const p = b.preguntas[i];
+    switch (btn.dataset.acc) {
+      case 'tipo':
+        p.tipo = btn.dataset.tipo;
+        while (p.opciones.length < 2) p.opciones.push('');
+        break;
+      case 'agregar-op':
+        p.opciones.push(''); salvar();
+        return pintar(`.pregunta-ed[data-i="${i}"] input[data-j="${p.opciones.length - 1}"]`);
+      case 'quitar-op':
+        p.opciones.splice(+btn.dataset.j, 1);
+        break;
+      case 'agregar-preg':
+        b.preguntas.push(nuevaPregunta()); salvar();
+        pintar(`.pregunta-ed[data-i="${b.preguntas.length - 1}"] textarea`);
+        app.querySelector(`.pregunta-ed[data-i="${b.preguntas.length - 1}"]`)?.scrollIntoView({ block: 'center' });
+        return;
+      case 'quitar-preg':
+        if (!(await confirmar(`¿Quitar la pregunta ${i + 1}?`, 'Quitar'))) return;
+        b.preguntas.splice(i, 1);
+        break;
+      default: return;
+    }
+    salvar();
+    pintar();
+  };
+
+  async function crear() {
+    const err = app.querySelector('#e-crear');
+    const btn = app.querySelector('#crear');
+    const fallo = m => { err.textContent = m; err.hidden = false; err.scrollIntoView({ block: 'center' }); };
+    const preguntas = b.preguntas.map(p => ({
+      texto: p.texto.trim(),
+      tipo: p.tipo,
+      opciones: p.tipo === 'opciones' ? p.opciones.map(o => o.trim()).filter(Boolean) : [],
+    }));
+    for (let i = 0; i < preguntas.length; i++) {
+      if (!preguntas[i].texto) return fallo(`A la pregunta ${i + 1} le falta el texto.`);
+      if (preguntas[i].tipo === 'opciones' && preguntas[i].opciones.length < 2) return fallo(`La pregunta ${i + 1} necesita al menos 2 opciones.`);
+    }
+    const anf = leer(K_ANF);
+    if (anf && !(await confirmar(`Ya tienes abierta la sala ${anf.codigo}. Si creas otra, dejas de manejar esa. ¿Seguir?`, 'Crear otra'))) return;
+    err.hidden = true;
+    btn.disabled = true; btn.textContent = 'Creando…';
+    try {
+      const r = await rpc('crear_sala', { p_titulo: b.titulo.trim(), p_preguntas: preguntas });
+      guardar(K_ANF, { codigo: r.codigo, token: r.token });
+      ir('/anfitrion');
+    } catch (ex) {
+      fallo(ex.message);
+      btn.disabled = false; btn.textContent = 'Crear sala';
+    }
+  }
+
+  pintar();
+}
+
+/* ───────── anfitrión ───────── */
+
+function vistaAnfitrion(gen) {
+  const ses = leer(K_ANF);
+  if (!ses) return ir('/');
+  app.classList.add('ancho');
+  app.innerHTML = cargando();
+  let clave = null, actualizar = null, datos = null;
+
+  const barra = d => `<div class="barra"><span>${d.titulo ? esc(d.titulo) : 'Tu sala'}, código <strong>${esc(d.codigo)}</strong></span>
+    <button class="enlace" data-acc="salir">Salir</button></div>`;
+
+  escuchar(ses.codigo, async () => {
+    let d;
+    try { d = await rpc('estado_anfitrion', { p_codigo: ses.codigo, p_token: ses.token }); }
+    catch (e) {
+      if (gen !== generacion) return;
+      if (/anfitri/i.test(e.message)) {
+        parar(); borrar(K_ANF);
+        return mensaje('Esta sala ya no existe', 'Las salas se borran solas a los 7 días. Crea una nueva.', 'Crear una votación', () => ir('/crear'));
+      }
+      if (!clave) mensaje('No se pudo abrir la sala', e.message, 'Reintentar', () => refrescar());
+      else falloRed(e);
+      return;
+    }
+    redOk();
+    if (gen !== generacion) return;
+    datos = d;
+    const c = d.estado === 'lobby' ? 'lobby' : d.estado === 'terminada' ? 'fin' : (d.fase === 'votando' ? 'votar' : 'sobre') + d.numero;
+    if (c !== clave) {
+      clave = c;
+      if (c === 'lobby') actualizar = anfLobby(d);
+      else if (c === 'fin') actualizar = anfFin(d);
+      else if (d.fase === 'votando') actualizar = anfVotar(d);
+      else actualizar = anfSobre(d);
+      window.scrollTo(0, 0);
+    }
+    actualizar?.(d);
+  });
+
+  const accion = async (fn, args, btn) => {
+    if (btn) btn.disabled = true;
+    try { await rpc(fn, { p_codigo: ses.codigo, p_token: ses.token, ...args }); await refrescar(); }
+    catch (e) { aviso(e.message); }
+    finally { if (btn && btn.isConnected) btn.disabled = false; }
+  };
+
+  app.onclick = async e => {
+    const btn = e.target.closest('[data-acc]');
+    if (!btn || !datos) return;
+    switch (btn.dataset.acc) {
+      case 'salir':
+        if (await confirmar(`Si sales, este dispositivo deja de manejar la sala ${ses.codigo} y no podrás volver como anfitrión.`, 'Salir')) {
+          parar(); borrar(K_ANF); ir('/');
+        }
+        break;
+      case 'sacar': {
+        const p = datos.participantes.find(x => x.id === btn.dataset.id);
+        if (p && await confirmar(`¿Sacar a ${p.nombre} de la sala?`, 'Sacar')) accion('sacar', { p_participante: p.id }, btn);
+        break;
+      }
+      case 'iniciar':
+        if (await confirmar(`¿Iniciar con ${plural(datos.participantes.length, 'persona', 'personas')}? Después ya nadie más puede entrar.`, 'Iniciar')) accion('iniciar', {}, btn);
+        break;
+      case 'cerrar': {
+        const faltan = datos.participantes.filter(p => !p.voto).length;
+        if (await confirmar(`Faltan ${plural(faltan, 'persona', 'personas')} por votar. ¿Cerrar esta pregunta con los votos que hay?`, 'Cerrar votación')) accion('cerrar_votacion', {}, btn);
+        break;
+      }
+      case 'siguiente':
+        accion('siguiente', {}, btn);
+        break;
+      case 'otra':
+        parar(); borrar(K_ANF); ir('/crear');
+        break;
+      default: break;
+    }
+  };
+
+  function listaGente(d, conVoto) {
+    if (!d.participantes.length) return '<li class="vacio">Todavía no ha entrado nadie.</li>';
+    return d.participantes.map(p => `<li>
+      ${conVoto ? `<span class="marca-voto${p.voto ? ' si' : ''}" aria-label="${p.voto ? 'Ya votó' : 'Falta'}">${p.voto ? '✓' : ''}</span>` : ''}
+      <span class="nombre">${esc(p.nombre)}</span>
+      <button class="btn chico sec" data-acc="sacar" data-id="${esc(p.id)}">Sacar</button></li>`).join('');
+  }
+
+  // Solo repinta la lista si cambió, para no perder el foco en los botones
+  function pintarSiCambia(el, html) {
+    if (el && el.dataset.firma !== html) { el.innerHTML = html; el.dataset.firma = html; }
+  }
+
+  function anfLobby(d) {
+    app.innerHTML = `${barra(d)}
+      <div class="sala-grid">
+        <div class="pila-g">
+          <div class="invitacion">
+            <div><p>Código para entrar</p><div class="cod">${esc(d.codigo)}</div><p class="url">${esc(textoEnlace())}</p></div>
+            <div class="qr" role="img" aria-label="Código QR para entrar a la sala"></div>
+          </div>
+          <div class="pila">
+            <button class="btn ancho" data-acc="iniciar" disabled>Iniciar votación</button>
+            <p class="nota">Al iniciar, ya nadie más puede entrar. Tienes ${plural(d.total, 'pregunta lista', 'preguntas listas')}.</p>
+          </div>
+        </div>
+        <section class="caja"><h2 class="contador" id="cuantos"></h2><ul class="gente" id="gente"></ul></section>
+      </div>`;
+    pintarQR(app.querySelector('.qr'), enlaceSala(d.codigo));
+    return d2 => {
+      app.querySelector('#cuantos').textContent = `En la sala: ${d2.participantes.length}`;
+      pintarSiCambia(app.querySelector('#gente'), listaGente(d2, false));
+      const ini = app.querySelector('[data-acc="iniciar"]');
+      if (ini) ini.disabled = d2.participantes.length === 0;
+    };
+  }
+
+  function anfVotar(d) {
+    app.innerHTML = `${barra(d)}
+      <div class="sala-grid">
+        <div class="pila-g">
+          <div class="pila"><p class="num-preg">Pregunta ${d.numero} de ${d.total}</p><p class="texto-preg">${esc(d.pregunta.texto)}</p></div>
+          <div class="pila"><p class="contador" id="cont"></p><div class="progreso"><div id="prog" style="width:0"></div></div></div>
+          <div class="pila"><button class="btn sec" data-acc="cerrar">Cerrar votación ya</button>
+            <p class="nota">Si alguien no va a votar, ciérrala aquí o sácalo de la sala. El sobre sale solo cuando todos votan.</p></div>
+        </div>
+        <section class="caja"><h2 class="contador">Quién ya votó</h2><ul class="gente" id="gente"></ul></section>
+      </div>`;
+    return d2 => {
+      const n = d2.participantes.length, v = d2.participantes.filter(p => p.voto).length;
+      app.querySelector('#cont').textContent = `${v} de ${n} ya votaron`;
+      app.querySelector('#prog').style.width = (n ? (v / n) * 100 : 0) + '%';
+      pintarSiCambia(app.querySelector('#gente'), listaGente(d2, true));
+    };
+  }
+
+  function anfSobre(d) {
+    const g = d.ganadores || [];
+    const top = d.resultados?.[0]?.votos || 0;
+    let et, nombre, votos;
+    if (!g.length) { et = 'Sin votos'; nombre = 'Nadie votó'; votos = ''; }
+    else if (g.length === 1) { et = 'Ganó'; nombre = g[0]; votos = plural(top, 'voto', 'votos'); }
+    else { et = 'Empate'; nombre = g.slice(0, -1).join(', ') + ' y ' + g[g.length - 1]; votos = `${plural(top, 'voto', 'votos')} cada uno`; }
+    const tam = nombre.length <= 8 ? 2.6 : nombre.length <= 14 ? 2.1 : nombre.length <= 26 ? 1.6 : 1.2;
+    const ultima = d.numero >= d.total;
+    const abierta = d.fase === 'revelado';
+    const max = Math.max(1, top);
+
+    app.innerHTML = `${barra(d)}
+      <div class="angosto pila-g">
+        <div class="pila"><p class="num-preg">Pregunta ${d.numero} de ${d.total}</p><p class="texto-preg">${esc(d.pregunta.texto)}</p></div>
+        <div>
+          <div class="escena-sobre">
+            <button class="sobre${abierta ? ' abierto quieto' : ''}" aria-label="Abrir el sobre con el ganador">
+              <span class="atras"></span>
+              <span class="tarjeta"><span class="et">${et}</span><span class="ganador" style="font-size:${tam}rem">${esc(nombre)}</span><span class="votos">${votos}</span></span>
+              <span class="frente"></span><span class="solapa"></span><span class="lacre" aria-hidden="true">★</span>
+            </button>
+          </div>
+          <p class="toca"${abierta ? ' hidden' : ''}>Toca el sobre</p>
+        </div>
+        <div class="despues pila-g${abierta ? ' ver' : ''}">
+          <section class="caja"><h2 class="contador">Votos</h2>
+            <ul class="resultados">${(d.resultados || []).map(r => `
+              <li class="${g.includes(r.label) ? 'gana' : ''}"><div class="fila"><span>${esc(r.label)}</span><span>${r.votos}</span></div>
+              <div class="barra-r"><div style="width:${(r.votos / max) * 100}%"></div></div></li>`).join('')}
+            </ul></section>
+          <button class="btn ancho" data-acc="siguiente">${ultima ? 'Ver resumen' : 'Siguiente pregunta'}</button>
+        </div>
+      </div>`;
+
+    const sobre = app.querySelector('.sobre');
+    const despues = app.querySelector('.despues');
+    if (!abierta) despues.querySelectorAll('button').forEach(x => { x.tabIndex = -1; });
+    sobre.onclick = async () => {
+      if (sobre.classList.contains('abierto')) return;
+      sobre.classList.add('abierto');
+      app.querySelector('.toca').hidden = true;
+      accion('abrir_sobre', {});
+      await tarda(sinMovimiento() ? 0 : 1250);
+      if (g.length) confeti();
+      await tarda(sinMovimiento() ? 0 : 450);
+      despues.classList.add('ver');
+      despues.querySelectorAll('button').forEach(x => { x.tabIndex = 0; });
+    };
+    return null;
+  }
+
+  function anfFin(d) {
+    app.innerHTML = `${barra(d)}
+      <div class="angosto pila-g">
+        <div class="pila"><h2>Así quedó</h2>${d.titulo ? `<p class="suave">${esc(d.titulo)}</p>` : ''}</div>
+        <ol class="resumen">${(d.historial || []).map(h => `
+          <li><p class="q">${h.numero}. ${esc(h.texto)}</p>
+          <p class="g">${h.ganadores.length ? esc(h.ganadores.join(' y ')) : 'Nadie votó'}</p></li>`).join('')}
+        </ol>
+        <button class="btn ancho" data-acc="otra">Hacer otra votación</button>
+        <p class="nota">Tus preguntas siguen guardadas en este dispositivo para usarlas otra vez.</p>
+      </div>`;
+    parar();
+    return null;
+  }
+}
+
+/* ───────── participante ───────── */
+
+function vistaParticipante(gen) {
+  const yo = leer(K_YO);
+  if (!yo) return ir('/');
+  app.innerHTML = cargando();
+  let clave = null, actualizar = null;
+  let votadoEn = null;   // pregunta en la que acabo de votar, por si la consulta llega antes que el voto
+
+  const barra = d => `<div class="barra"><span>Sala <strong>${esc(yo.codigo)}</strong></span><span>${esc(d?.nombre || yo.nombre)}</span></div>`;
+  const fuera = (titulo, texto) => {
+    parar(); borrar(K_YO);
+    mensaje(titulo, texto, 'Volver al inicio', () => ir('/'));
+  };
+
+  escuchar(yo.codigo, async () => {
+    let d;
+    try { d = await rpc('estado_participante', { p_codigo: yo.codigo, p_token: yo.token }); }
+    catch (e) {
+      if (gen !== generacion) return;
+      if (!clave) mensaje('No se pudo entrar a la sala', e.message, 'Reintentar', () => refrescar());
+      else falloRed(e);
+      return;
+    }
+    redOk();
+    if (gen !== generacion) return;
+    if (d.error) return fuera('Esta sala ya no existe', 'Pídele al anfitrión el código nuevo.');
+    if (!d.activo) return fuera('El anfitrión te sacó de la sala', 'Si fue un error, pídele que te deje entrar en la próxima votación.');
+
+    const yaVote = d.ya_vote || (d.pregunta && votadoEn === d.pregunta.id);
+    let c;
+    if (d.estado === 'lobby') c = 'lobby';
+    else if (d.estado === 'terminada') c = 'fin';
+    else if (d.fase === 'votando' && !yaVote) c = 'votar:' + d.pregunta.id;
+    else c = `espera:${d.numero}:${yaVote ? 'v' : 'n'}`;
+
+    if (c !== clave) {
+      clave = c;
+      if (c === 'lobby') actualizar = parLobby(d);
+      else if (c === 'fin') actualizar = parFin(d);
+      else if (c.startsWith('votar')) actualizar = parVotar(d);
+      else actualizar = parEspera(d, yaVote, false);
+      window.scrollTo(0, 0);
+    }
+    actualizar?.(d);
+  });
+
+  app.onclick = async e => {
+    const btn = e.target.closest('[data-acc]');
+    if (!btn) return;
+    if (btn.dataset.acc === 'salir' && await confirmar('¿Salir de la sala? Para volver tendrías que entrar otra vez con el código.', 'Salir')) {
+      parar();
+      rpc('salir', { p_codigo: yo.codigo, p_token: yo.token }).catch(() => {});
+      borrar(K_YO);
+      ir('/');
+    }
+  };
+
+  function parLobby(d) {
+    app.innerHTML = `${barra(d)}
+      <div class="espera">
+        <h2>Ya estás dentro, ${esc(d.nombre)}</h2>
+        <p class="puntos">Esperando a que el anfitrión inicie la votación</p>
+      </div>
+      <section class="pila" style="margin-top:40px;text-align:center">
+        <p class="suave" id="cuantos"></p>
+        <div class="chips" id="chips"></div>
+        <p><button class="enlace" data-acc="salir">Salir de la sala</button></p>
+      </section>`;
+    return d2 => {
+      const personas = d2.personas || [];
+      app.querySelector('#cuantos').textContent = `En la sala: ${personas.length}`;
+      const html = personas.map(n => `<span>${esc(n)}</span>`).join('');
+      const el = app.querySelector('#chips');
+      if (el.dataset.firma !== html) { el.innerHTML = html; el.dataset.firma = html; }
+    };
+  }
+
+  function parVotar(d) {
+    const q = d.pregunta;
+    app.innerHTML = `${barra(d)}
+      <div class="pila-g">
+        <div class="pila"><p class="num-preg">Pregunta ${d.numero} de ${d.total}</p><h2 class="texto-preg">${esc(q.texto)}</h2><p class="suave">Marca una opción.</p></div>
+        <div class="tarjeton">${q.opciones.map(o => `
+          <button class="opcion" aria-pressed="false" data-clave="${esc(o.clave)}"><span class="casilla" aria-hidden="true"></span><span class="txt">${esc(o.label)}</span></button>`).join('')}
+        </div>
+      </div>
+      <div class="pie-fijo"><div><button class="btn ancho" id="votar" disabled>Votar</button></div></div>`;
+
+    let elegida = null;
+    const btn = app.querySelector('#votar');
+    app.querySelectorAll('.opcion').forEach(op => {
+      op.onclick = () => {
+        app.querySelectorAll('.opcion').forEach(x => x.setAttribute('aria-pressed', String(x === op)));
+        elegida = op.dataset.clave;
+        const label = op.querySelector('.txt').textContent;
+        btn.textContent = `Votar por ${label.length > 22 ? label.slice(0, 21) + '…' : label}`;
+        btn.disabled = false;
+      };
+    });
+    btn.onclick = async () => {
+      if (elegida == null) return;
+      btn.disabled = true; btn.textContent = 'Guardando tu voto…';
+      try {
+        await rpc('votar', { p_codigo: yo.codigo, p_token: yo.token, p_opcion: elegida });
+        votadoEn = q.id;
+        clave = `espera:${d.numero}:v`;
+        actualizar = parEspera(d, true, true);
+        refrescar();
+      } catch (e) {
+        if (/cerr/i.test(e.message)) { aviso(e.message); refrescar(); return; }
+        aviso(e.message);
+        btn.disabled = false; btn.textContent = 'Votar';
+      }
+    };
+    return null;
+  }
+
+  function parEspera(d, voto, animar) {
+    app.innerHTML = `${barra(d)}
+      <div class="espera">
+        ${voto ? `<div class="urna-ico ${animar ? 'cae' : 'dentro'}" aria-hidden="true"><div class="papelito">✕</div><div class="ranura"></div><div class="caja-u"></div></div>` : ''}
+        <h2>${voto ? 'Tu voto quedó guardado' : 'Esta pregunta se cerró antes de tu voto'}</h2>
+        <p class="puntos">Esperando a que el anfitrión avance</p>
+      </div>`;
+    return null;
+  }
+
+  function parFin(d) {
+    app.innerHTML = `${barra(d)}
+      <div class="espera">
+        <h2>Se acabó la votación</h2>
+        <p>Gracias por votar, ${esc(d.nombre)}.</p>
+        <p style="margin-top:26px"><button class="btn sec" id="salir-fin">Salir</button></p>
+      </div>`;
+    app.querySelector('#salir-fin').onclick = () => { parar(); borrar(K_YO); ir('/'); };
+    parar();
+    return null;
+  }
+}
+
+/* ───────── arranque ───────── */
+
+(function arrancar() {
+  const q = new URLSearchParams(location.search);
+  const sala = (q.get('sala') || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 5);
+  if (sala) {
+    const yo = leer(K_YO);
+    if (yo && yo.codigo === sala) {
+      history.replaceState(null, '', location.pathname + '#/sala');
+    } else {
+      codigoInvitacion = sala;
+      history.replaceState(null, '', location.pathname + '#/');
+    }
+  }
+  enrutar();
+})();

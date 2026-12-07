@@ -1,1 +1,38 @@
 # pa-votar
+
+Votaciones en vivo: el anfitrión escribe las preguntas, la gente entra con un código, vota desde el celular y el anfitrión abre un sobre para ver quién ganó.
+
+Para usarla: https://jaten95.github.io/pa-votar/
+
+## Cómo funciona
+
+1. **Crear**: el anfitrión escribe las preguntas. Cada una puede tener opciones escritas a mano o ser "votar por la gente" (las opciones son los nombres de quienes están en la sala). Las preguntas quedan guardadas en ese dispositivo para reusarlas.
+2. **Sala**: aparece un código de 5 letras y un QR. La gente entra con el código y su nombre. El anfitrión puede sacar a quien no deba estar.
+3. **Iniciar**: desde ahí nadie más puede entrar; solo votan los que ya estaban.
+4. **Votar**: cada uno marca su opción. Cuando votan todos, al anfitrión le sale el sobre. Si alguien no vota, el anfitrión puede cerrar la pregunta o sacarlo.
+5. **Sobre**: el anfitrión lo toca, sale el ganador (o el empate) y los votos de cada opción.
+6. **Siguiente**: a todos les llega la pregunta nueva. Mientras el anfitrión no avance, los que ya votaron ven "Esperando a que el anfitrión avance".
+
+Al final el anfitrión ve el resumen con el ganador de cada pregunta. Los votos son secretos: nadie ve quién votó por qué.
+
+## Cómo está armado
+
+Página estática (sin build) publicada con GitHub Pages, y Supabase como base de datos.
+
+```
+index.html      la página
+estilos.css     estilos
+app.js          toda la app: rutas, pantallas de anfitrión y participante, sincronización
+icono.svg       ícono
+supabase/esquema.sql   tablas y funciones de la base (ya aplicadas en el proyecto "votaciones")
+.github/workflows/supabase-ping.yml   consulta mínima cada 3 días para que Supabase no pause el proyecto gratis
+```
+
+- Las tablas tienen RLS sin políticas: la página no puede leerlas ni escribirlas directo. Todo pasa por funciones (`crear_sala`, `unirse`, `sacar`, `iniciar`, `votar`, `cerrar_votacion`, `abrir_sobre`, `siguiente`, `salir`, `estado_anfitrion`, `estado_participante`) que revisan el token secreto del anfitrión o del participante.
+- Cada cambio avisa por Supabase Realtime en el canal `sala:CODIGO` y las pantallas se actualizan al instante. Si Realtime se cae, la página consulta cada 2,5 s.
+- Las salas se borran solas a los 7 días.
+- La versión se ve en la esquina inferior derecha (`VERSION` en `app.js`; también el `?v=` en `index.html` para que el navegador no use la versión vieja).
+
+## Versiones
+
+- 1.0.0: primera versión.
