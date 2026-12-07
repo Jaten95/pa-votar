@@ -46,6 +46,7 @@ supabase/esquema.sql   tablas y funciones de la base (ya aplicadas en el proyect
 
 ## Versiones
 
+- 1.7.0: "Crear una encuesta nueva" arriba; la que estás editando se marca en la lista con "Seguir editando".
 - 1.6.0: X en las tarjetas del inicio para salir de la sala donde votas o dejar la que manejas.
 - 1.5.0: diseño nuevo "Verbena" (banderines, boletas de rifa, urna, sobre de correo aéreo).
 - 1.4.0: botón Desempatar cuando hay empate.

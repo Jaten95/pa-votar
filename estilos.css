@@ -141,6 +141,8 @@ textarea.entrada { min-height: 72px; resize: vertical; }
 .fila-enc { display: flex; justify-content: space-between; align-items: center; gap: 12px; width: 100%; padding: 12px 0; border: 0; background: none; text-align: left; }
 .fila-enc .t { font-weight: 700; overflow-wrap: anywhere; }
 .fila-enc .t .suave { display: block; font-weight: 400; font-size: .9rem; }
+.fila-enc .seguir { display: inline-block; margin-top: 6px; padding: 3px 10px; border-radius: 8px; background: var(--tinta); color: var(--sol); font-size: .85rem; font-weight: 800; }
+.fila-enc.actual .t { color: var(--tinta); }
 .fila-enc .c { flex: none; font-weight: 800; letter-spacing: .06em; color: var(--azul); }
 label.campo > .fila-abrir { display: grid; grid-template-columns: 1fr auto; gap: 10px; margin: 0; }
 .codigo-enc { text-transform: uppercase; letter-spacing: .15em; font-weight: 700; }

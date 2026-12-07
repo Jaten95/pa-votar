@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '1.6.0';
+const VERSION = '1.7.0';
 const SUPA_URL = 'https://phascfbkngcliuafraqj.supabase.co';
 const SUPA_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InBoYXNjZmJrbmdjbGl1YWZyYXFqIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTY2NDc5NzksImV4cCI6MjExMjIyMzk3OX0.6eKahsMs6j86vWxP1GStdwyXtM-1DSUiqWy6Ns3ibIw';
 const sb = window.supabase.createClient(SUPA_URL, SUPA_KEY, {
@@ -314,6 +314,13 @@ document.addEventListener('click', e => {
 
 function vistaInicio() {
   const anf = leer(K_ANF), yo = leer(K_YO), borrador = leer(K_BORRADOR), mis = leer(K_MIS) || [];
+  const enEdicion = tieneContenido(borrador) ? borrador : null;
+  const filas = mis.map(e => (enEdicion && e.codigo === enEdicion.codigo
+    ? { codigo: e.codigo, titulo: enEdicion.titulo.trim() || e.titulo, n: enEdicion.preguntas.length, actual: true, sucio: enEdicion.sucio }
+    : e));
+  if (enEdicion && !filas.some(e => e.actual)) {
+    filas.unshift({ codigo: enEdicion.codigo, titulo: enEdicion.titulo.trim(), n: enEdicion.preguntas.length, actual: true, sucio: enEdicion.sucio });
+  }
   app.innerHTML = `
     <header class="marca">
       <h1>Pa' votar</h1>
@@ -339,11 +346,12 @@ function vistaInicio() {
       <section class="pila">
         <h2>Hacer una votación</h2>
         <p class="suave">Escribe tu encuesta, guárdala con un código y publícala cuando quieras.</p>
-        <button class="btn ancho sec" data-ir="/crear">${tieneContenido(borrador) ? 'Seguir con tu encuesta' : 'Crear una encuesta'}</button>
-        ${mis.length ? `<div class="caja"><p class="suave">Guardadas en este dispositivo</p>
-          <ul class="lista-enc">${mis.map(e => `<li><button class="fila-enc" data-ir="/encuesta/${esc(e.codigo)}">
-            <span class="t">${esc(e.titulo || 'Sin nombre')}<span class="suave"> ${plural(e.n || 0, 'pregunta', 'preguntas')}</span></span>
-            <span class="c">${esc(fmtCod(e.codigo))}</span></button></li>`).join('')}</ul></div>` : ''}
+        <button class="btn ancho sec" data-acc="nueva">Crear una encuesta nueva</button>
+        ${filas.length ? `<div class="caja"><p class="suave">Tus encuestas en este dispositivo</p>
+          <ul class="lista-enc">${filas.map(e => `<li><button class="fila-enc${e.actual ? ' actual' : ''}" data-ir="${e.codigo ? `/encuesta/${esc(e.codigo)}` : '/crear'}">
+            <span class="t">${esc(e.titulo || 'Sin nombre')}<span class="suave"> ${plural(e.n || 0, 'pregunta', 'preguntas')}</span>
+              ${e.actual ? `<span class="seguir">${!e.codigo ? 'Sin guardar, seguir editando' : e.sucio ? 'Seguir editando (cambios sin guardar)' : 'Seguir editando'}</span>` : ''}</span>
+            <span class="c">${e.codigo ? esc(fmtCod(e.codigo)) : ''}</span></button></li>`).join('')}</ul></div>` : ''}
         <form id="f-abrir" class="pila" novalidate>
           <label class="campo"><span>Abrir una encuesta con su código</span>
             <span class="fila-abrir"><input class="entrada codigo-enc" name="codigo" maxlength="9" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="XXXX-XXXX">
@@ -363,6 +371,17 @@ function vistaInicio() {
       borrar(K_YO);
       aviso(`Saliste de la sala ${yo.codigo}`);
       vistaInicio();
+    }
+    if (b.dataset.acc === 'nueva') {
+      if (enEdicion && (enEdicion.sucio || !enEdicion.codigo)) {
+        const texto = !enEdicion.codigo
+          ? 'Tienes una encuesta sin guardar. Si creas una nueva, se pierde. ¿Seguir?'
+          : `${enEdicion.titulo.trim() || 'La encuesta que estabas editando'} tiene cambios sin guardar. Si creas una nueva, se pierden. ¿Seguir?`;
+        if (!(await confirmar(texto, 'Crear nueva'))) return;
+      }
+      guardar(K_BORRADOR, normalizarEncuesta(null));
+      ir('/crear');
+      return;
     }
     if (b.dataset.acc === 'salir-anf' && anf) {
       if (!(await confirmar(`¿Dejar la sala ${anf.codigo}? Este dispositivo deja de manejarla y no podrás volver como anfitrión.`, 'Dejar la sala'))) return;
