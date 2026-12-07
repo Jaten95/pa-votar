@@ -27,6 +27,8 @@ Al final el anfitrión ve el resumen con el ganador de cada pregunta. Los votos 
 
 Página estática (sin build) publicada con GitHub Pages, y Supabase como base de datos.
 
+Diseño "Verbena": fiesta de barrio con banderines que se mecen (se dibujan según el ancho de la pantalla), letra de letrero pintado (Shrikhand) con Rubik, boletas de rifa para votar, una urna donde cae la papeleta y un sobre de correo aéreo con sello que se parte.
+
 ```
 index.html      la página
 estilos.css     estilos
@@ -43,6 +45,7 @@ supabase/esquema.sql   tablas y funciones de la base (ya aplicadas en el proyect
 
 ## Versiones
 
+- 1.5.0: diseño nuevo "Verbena" (banderines, boletas de rifa, urna, sobre de correo aéreo).
 - 1.4.0: botón Desempatar cuando hay empate.
 - 1.3.0: una sola pestaña activa por navegador (Web Locks), con "Usar aquí".
 - 1.2.0: sobre nuevo (sello de lacre que se parte, forro por dentro, tarjeta enmarcada, rayos de luz) y pantalla de espera con la papeleta entrando a la urna, "Votaste por…", quién falta por votar y un mini sobre que se abre cuando el anfitrión lo abre.

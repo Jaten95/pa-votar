@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '1.4.0';
+const VERSION = '1.5.0';
 const SUPA_URL = 'https://phascfbkngcliuafraqj.supabase.co';
 const SUPA_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InBoYXNjZmJrbmdjbGl1YWZyYXFqIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTY2NDc5NzksImV4cCI6MjExMjIyMzk3OX0.6eKahsMs6j86vWxP1GStdwyXtM-1DSUiqWy6Ns3ibIw';
 const sb = window.supabase.createClient(SUPA_URL, SUPA_KEY, {
@@ -80,7 +80,7 @@ function confeti() {
   const ctx = c.getContext('2d');
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
   const W = c.width = innerWidth * dpr, H = c.height = innerHeight * dpr;
-  const colores = ['#E9B949', '#D93A5C', '#FBF7EE', '#7ED3B2', '#9C8CFF'];
+  const colores = ['#D81E28', '#1E4FD8', '#0E7C44', '#FF5FA2', '#FFFFFF', '#1B1B3A'];
   const ps = Array.from({ length: 150 }, (_, i) => ({
     x: W / 2 + (Math.random() - 0.5) * W * 0.25, y: H * 0.4,
     vx: (Math.random() - 0.5) * 16 * dpr, vy: (-Math.random() * 15 - 7) * dpr,
@@ -101,27 +101,71 @@ function confeti() {
 }
 
 // Sello de lacre con borde irregular; id distinto por copia porque el degradado va dentro del SVG
-function selloSVG(id) {
+function selloSVG() {
   const borde = [], estrella = [];
-  for (let i = 0; i < 60; i++) {
-    const a = (i / 60) * Math.PI * 2;
-    const r = 44 + Math.sin(a * 7) * 1.8 + Math.sin(a * 13 + 1) * 1.1;
+  for (let i = 0; i < 72; i++) {
+    const a = (i / 72) * Math.PI * 2;
+    const r = 41 + Math.cos(a * 12) * 4;
     borde.push(`${(50 + Math.cos(a) * r).toFixed(1)},${(50 + Math.sin(a) * r).toFixed(1)}`);
   }
   for (let i = 0; i < 10; i++) {
-    const a = -Math.PI / 2 + (i * Math.PI) / 5, r = i % 2 ? 7 : 16;
+    const a = -Math.PI / 2 + (i * Math.PI) / 5, r = i % 2 ? 7.5 : 17;
     estrella.push(`${(50 + Math.cos(a) * r).toFixed(1)},${(51 + Math.sin(a) * r).toFixed(1)}`);
   }
-  return `<svg viewBox="0 0 100 100">
-    <defs><radialGradient id="${id}" cx="38%" cy="32%" r="75%"><stop offset="0" stop-color="#F2687F"/><stop offset=".55" stop-color="#D93A5C"/><stop offset="1" stop-color="#9E2140"/></radialGradient></defs>
-    <polygon points="${borde.join(' ')}" fill="#7E1832" transform="translate(0 3)"/>
-    <polygon points="${borde.join(' ')}" fill="url(#${id})"/>
-    <circle cx="50" cy="50" r="30" fill="none" stroke="#A92647" stroke-width="3.5"/>
-    <circle cx="49.3" cy="49.3" r="30" fill="none" stroke="rgba(255,255,255,.22)" stroke-width="1"/>
-    <polygon points="${estrella.join(' ')}" fill="#FBF7EE" opacity=".92"/>
-    <ellipse cx="34" cy="29" rx="12" ry="5.5" fill="rgba(255,255,255,.22)" transform="rotate(-32 34 29)"/>
+  const b = borde.join(' ');
+  return `<svg viewBox="0 0 100 100" style="overflow:visible">
+    <polygon points="${b}" fill="#1B1B3A" transform="translate(4 4)"/>
+    <polygon points="${b}" fill="#D81E28" stroke="#1B1B3A" stroke-width="3" stroke-linejoin="round"/>
+    <circle cx="50" cy="50" r="27" fill="#FFCC29" stroke="#1B1B3A" stroke-width="3"/>
+    <polygon points="${estrella.join(' ')}" fill="#D81E28" stroke="#1B1B3A" stroke-width="2.5" stroke-linejoin="round"/>
   </svg>`;
 }
+
+// Banderines de fiesta: dos cordeles (uno atrás, más pequeño) con banderas que se mecen.
+// Se generan según el ancho de la pantalla y se vuelven a pintar si cambia.
+function pintarBanderines() {
+  const el = document.getElementById('banderines');
+  if (!el) return;
+  const w = Math.round(el.clientWidth || innerWidth);
+  if (el.dataset.ancho === String(w)) return;
+  el.dataset.ancho = String(w);
+  const colores = ['#D81E28', '#1E4FD8', '#FFFFFF', '#0E7C44', '#FF5FA2'];
+  const telas = ['', 'url(#pv-lunares)', '', 'url(#pv-rayas)', ''];
+  let n = 0;
+  const cordel = (y0, caida, paso, fw, fh, desfase, atras) => {
+    const total = Math.max(4, Math.round(w / paso));
+    const real = w / total;
+    const curva = t => y0 + 2 * caida * t * (1 - t);
+    let out = `<path d="M-10 ${y0} Q ${w / 2} ${y0 + caida} ${w + 10} ${y0}" fill="none" stroke="#1B1B3A" stroke-width="${atras ? 2 : 2.5}"/>`;
+    for (let i = 0; i < total; i++) {
+      const x = real / 2 + i * real;
+      const t = (x + 10) / (w + 20);
+      const y = curva(t);
+      const ang = Math.atan((2 * caida * (1 - 2 * t)) / (w + 20)) * 180 / Math.PI;
+      const k = (i + desfase) % colores.length;
+      const hem = fw / 2 - (fw / 2) * (6 / fh);
+      const tri = `${(x - fw / 2).toFixed(1)},${y.toFixed(1)} ${(x + fw / 2).toFixed(1)},${y.toFixed(1)} ${x.toFixed(1)},${(y + fh).toFixed(1)}`;
+      out += `<g class="bandera" style="transform-origin:${x.toFixed(1)}px ${y.toFixed(1)}px;animation-delay:${(-(n++) * 0.53).toFixed(2)}s;animation-duration:${(3 + (i % 3) * 0.45).toFixed(2)}s">
+        <g transform="rotate(${ang.toFixed(2)} ${x.toFixed(1)} ${y.toFixed(1)})">
+          <polygon points="${tri}" fill="${colores[k]}"/>
+          ${telas[k] ? `<polygon points="${tri}" fill="${telas[k]}"/>` : ''}
+          <polygon points="${(x - fw / 2).toFixed(1)},${y.toFixed(1)} ${(x + fw / 2).toFixed(1)},${y.toFixed(1)} ${(x + hem).toFixed(1)},${(y + 6).toFixed(1)} ${(x - hem).toFixed(1)},${(y + 6).toFixed(1)}" fill="rgba(27,27,58,.25)"/>
+          <polygon points="${tri}" fill="none" stroke="#1B1B3A" stroke-width="${atras ? 2 : 2.5}" stroke-linejoin="round"/>
+        </g></g>`;
+    }
+    return atras ? `<g opacity=".55">${out}</g>` : out;
+  };
+  el.innerHTML = `<svg viewBox="0 0 ${w} 120" width="${w}" height="120">
+    <defs>
+      <pattern id="pv-lunares" width="10" height="10" patternUnits="userSpaceOnUse"><circle cx="5" cy="5" r="1.8" fill="#FFFFFF" opacity=".9"/></pattern>
+      <pattern id="pv-rayas" width="9" height="9" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="4" height="9" fill="#FFFFFF" opacity=".55"/></pattern>
+    </defs>
+    ${cordel(2, 64, 34, 22, 28, 2, true)}
+    ${cordel(-6, 118, 46, 34, 44, 0, false)}
+  </svg>`;
+}
+let esperaBanderines;
+addEventListener('resize', () => { clearTimeout(esperaBanderines); esperaBanderines = setTimeout(pintarBanderines, 150); });
 
 function pintarQR(el, texto) {
   if (!el) return;
@@ -272,7 +316,7 @@ function vistaInicio() {
   const anf = leer(K_ANF), yo = leer(K_YO), borrador = leer(K_BORRADOR), mis = leer(K_MIS) || [];
   app.innerHTML = `
     <header class="marca">
-      <h1>Pa<span class="tilde">'</span><br>votar</h1>
+      <h1>Pa' votar</h1>
       <p>Crea tus preguntas, comparte el código y abre el sobre para ver quién ganó.</p>
     </header>
     <div class="pila-g">
@@ -760,10 +804,13 @@ function vistaAnfitrion(gen) {
                   <span class="ganador" style="font-size:${tam}rem">${esc(nombre)}</span>
                   <span class="votos">${votos}</span>
                 </span></span>
-                <span class="bolsillo"><span class="izq"></span><span class="der"></span><span class="borde"></span><span class="fondo"></span></span>
+                <span class="bolsillo"><svg viewBox="0 0 300 200" preserveAspectRatio="none">
+                  <path class="b-lado" d="M1.5 1.5 L162 116 L1.5 198.5 Z"/><path class="b-lado" d="M298.5 1.5 L138 116 L298.5 198.5 Z"/>
+                  <path class="b-fondo" d="M1.5 198.5 L150 84 L298.5 198.5 Z"/><path d="M14 194 L23 183 L32 183 L23 194 Z" fill="#D81E28" stroke="none"/><path d="M32 194 L41 183 L50 183 L41 194 Z" fill="#1E4FD8" stroke="none"/><path d="M50 194 L59 183 L68 183 L59 194 Z" fill="#D81E28" stroke="none"/><path d="M68 194 L77 183 L86 183 L77 194 Z" fill="#1E4FD8" stroke="none"/><path d="M86 194 L95 183 L104 183 L95 194 Z" fill="#D81E28" stroke="none"/><path d="M104 194 L113 183 L122 183 L113 194 Z" fill="#1E4FD8" stroke="none"/><path d="M122 194 L131 183 L140 183 L131 194 Z" fill="#D81E28" stroke="none"/><path d="M140 194 L149 183 L158 183 L149 194 Z" fill="#1E4FD8" stroke="none"/><path d="M158 194 L167 183 L176 183 L167 194 Z" fill="#D81E28" stroke="none"/><path d="M176 194 L185 183 L194 183 L185 194 Z" fill="#1E4FD8" stroke="none"/><path d="M194 194 L203 183 L212 183 L203 194 Z" fill="#D81E28" stroke="none"/><path d="M212 194 L221 183 L230 183 L221 194 Z" fill="#1E4FD8" stroke="none"/><path d="M230 194 L239 183 L248 183 L239 194 Z" fill="#D81E28" stroke="none"/><path d="M248 194 L257 183 L266 183 L257 194 Z" fill="#1E4FD8" stroke="none"/><path d="M266 194 L275 183 L284 183 L275 194 Z" fill="#D81E28" stroke="none"/>
+                </svg></span>
                 <span class="solapa-sombra"></span>
-                <span class="solapa"><span class="cara fuera"></span><span class="cara dentro"></span></span>
-                <span class="sello" aria-hidden="true"><span class="mitad izq">${selloSVG('si')}</span><span class="mitad der">${selloSVG('sd')}</span></span>
+                <span class="solapa"><span class="cara fuera"><svg viewBox="0 0 300 116" preserveAspectRatio="none"><path d="M1.5 1.5 L298.5 1.5 L150 114.5 Z" fill="#FFFFFF"/></svg></span><span class="cara dentro"><svg viewBox="0 0 300 116" preserveAspectRatio="none"><defs><pattern id="pv-forro" width="16" height="16" patternUnits="userSpaceOnUse"><circle cx="8" cy="8" r="2.4" fill="#FFFFFF" opacity=".9"/></pattern></defs><path d="M150 1.5 L298.5 114.5 L1.5 114.5 Z" fill="#1E4FD8"/><path d="M150 1.5 L298.5 114.5 L1.5 114.5 Z" fill="url(#pv-forro)" style="stroke:none"/></svg></span></span>
+                <span class="sello" aria-hidden="true"><span class="mitad izq">${selloSVG()}</span><span class="mitad der">${selloSVG()}</span></span>
               </button>
             </div>
             <div class="sombra-sobre" aria-hidden="true"></div>
@@ -904,8 +951,8 @@ function vistaParticipante(gen) {
     app.innerHTML = `${barra(d)}
       <div class="pila-g">
         <div class="pila"><p class="num-preg">${etiquetaPregunta(d)}</p><h2 class="texto-preg">${esc(q.texto)}</h2><p class="suave">${d.ronda > 1 ? 'Hubo empate. Vota otra vez, solo entre estas opciones.' : 'Marca una opción.'}</p></div>
-        <div class="tarjeton">${q.opciones.map(o => `
-          <button class="opcion" aria-pressed="false" data-clave="${esc(o.clave)}"><span class="casilla" aria-hidden="true"></span><span class="txt">${esc(o.label)}</span></button>`).join('')}
+        <div class="tarjeton">${q.opciones.map((o, i) => `
+          <button class="opcion" aria-pressed="false" data-clave="${esc(o.clave)}"><span class="talon" aria-hidden="true">${i + 1}</span><span class="txt">${esc(o.label)}</span><span class="check" aria-hidden="true"></span></button>`).join('')}
         </div>
       </div>
       <div class="pie-fijo"><div><button class="btn ancho" id="votar" disabled>Votar</button></div></div>`;
@@ -964,14 +1011,17 @@ function vistaParticipante(gen) {
       if (tipo !== ilus) {
         $('#ilus').innerHTML = tipo === 'urna'
           ? `<div class="urna2${voto && animar && ilus === null ? ' cae' : ''}"><div class="papeleta"></div><div class="tapa"></div><div class="cuerpo"><span class="emblema">★</span></div></div>`
-          : `<div class="mini-sobre${fase === 'revelado' ? ' abierto quieto' : ''}"><span class="ms-atras"></span><span class="ms-carta">★</span><span class="ms-frente"></span><span class="ms-solapa"><i></i><i></i></span><span class="ms-sello"></span></div>`;
+          : `<div class="mini-sobre${fase === 'revelado' ? ' abierto quieto' : ''}"><span class="ms-atras"></span><span class="ms-carta">★</span>
+              <span class="ms-frente"><svg viewBox="0 0 180 120" preserveAspectRatio="none"><path d="M1.5 1.5 L97 68 L1.5 118.5 Z" fill="#F4F1FF"/><path d="M178.5 1.5 L83 68 L178.5 118.5 Z" fill="#F4F1FF"/><path d="M1.5 118.5 L90 50 L178.5 118.5 Z" fill="#FFFFFF"/></svg></span>
+              <span class="ms-solapa"><i><svg viewBox="0 0 180 70" preserveAspectRatio="none"><path d="M1.5 1.5 L178.5 1.5 L90 68.5 Z" fill="#FFFFFF"/></svg></i><i><svg viewBox="0 0 180 70" preserveAspectRatio="none"><path d="M90 1.5 L178.5 68.5 L1.5 68.5 Z" fill="#1E4FD8"/></svg></i></span>
+              <span class="ms-sello"></span></div>`;
         ilus = tipo;
       } else if (fase === 'revelado') {
         $('.mini-sobre')?.classList.add('abierto');
       }
 
       const label = d2.mi_voto || miVotoLocal;
-      html($('#mi-voto'), voto && label ? `<div class="mi-voto"><span class="x" aria-hidden="true"></span><span>Votaste por <strong>${esc(label)}</strong></span></div>` : '');
+      html($('#mi-voto'), voto && label ? `<div class="mi-voto"><span class="talon" aria-hidden="true"></span><span>Votaste por <strong>${esc(label)}</strong></span></div>` : '');
       texto($('#t-espera'), !voto ? 'Esta pregunta se cerró antes de tu voto'
         : fase === 'votando' ? 'Tu voto quedó guardado'
         : fase === 'sobre' ? 'Ya votaron todos'
@@ -984,7 +1034,7 @@ function vistaParticipante(gen) {
       const faltan = gente.filter(p => !p.voto).length;
       $('#quien').hidden = fase !== 'votando' || !gente.length;
       texto($('#cuenta'), faltan ? `${faltan === 1 ? 'Falta' : 'Faltan'} ${plural(faltan, 'persona', 'personas')} por votar` : 'Ya votaron todos');
-      html($('#fichas'), gente.map(p => `<span class="ficha${p.voto ? ' si' : ''}">${esc(p.nombre)}${p.yo ? ' (tú)' : ''}</span>`).join(''));
+      html($('#fichas'), gente.map(p => `<span class="ficha${p.voto ? ' si' : ''}"><span class="tela"><span>${esc(p.nombre)}${p.yo ? ' (tú)' : ''}</span></span></span>`).join(''));
     };
   }
 
@@ -1002,6 +1052,8 @@ function vistaParticipante(gen) {
 }
 
 /* ───────── arranque ───────── */
+
+pintarBanderines();
 
 (function arrancar() {
   const q = new URLSearchParams(location.search);
