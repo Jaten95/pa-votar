@@ -206,11 +206,14 @@ label.campo > .fila-abrir { display: grid; grid-template-columns: 1fr auto; gap:
 .barra strong { font-weight: 800; letter-spacing: .06em; }
 .sala-grid { display: grid; gap: 24px; }
 @media (min-width: 820px) { .sala-grid { grid-template-columns: 1.1fr .9fr; align-items: start; } }
-.invitacion { background: var(--blanco); border: var(--borde); border-radius: 20px; box-shadow: var(--sombra-g); padding: 22px; display: grid; gap: 18px; grid-template-columns: 1fr auto; align-items: center; }
+.invitacion { background: var(--blanco); border: var(--borde); border-radius: 20px; box-shadow: var(--sombra-g); padding: 22px; display: grid; gap: 14px 18px; grid-template-columns: 1fr auto; grid-template-areas: "txt qr" "bajar qr"; align-items: center; }
+.invitacion .inv-txt { grid-area: txt; align-self: end; }
+.invitacion .qr { grid-area: qr; }
+.invitacion .inv-bajar { grid-area: bajar; align-self: start; justify-self: start; box-shadow: 3px 3px 0 var(--tinta); }
 .invitacion .cod { font-size: clamp(2.6rem, 12vw, 4.4rem); font-weight: 800; letter-spacing: .08em; line-height: 1; color: var(--rojo); }
 .qr { width: 136px; height: 136px; padding: 6px; background: var(--blanco); border: var(--borde); border-radius: 10px; }
 .qr svg { width: 100%; height: 100%; display: block; }
-@media (max-width: 420px) { .invitacion { grid-template-columns: 1fr; } .qr { width: min(100%, 220px); height: auto; aspect-ratio: 1; justify-self: center; } }
+@media (max-width: 420px) { .invitacion { grid-template-columns: 1fr; grid-template-areas: "txt" "qr" "bajar"; } .invitacion .inv-bajar { justify-self: stretch; } .qr { width: min(100%, 220px); height: auto; aspect-ratio: 1; justify-self: center; } }
 
 .gente { list-style: none; margin: 8px 0 0; padding: 0; }
 .gente li { display: flex; align-items: center; gap: 10px; padding: 10px 0; border-bottom: 2px dashed rgba(27, 27, 58, .25); }

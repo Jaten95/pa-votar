@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '1.12.1';
+const VERSION = '1.13.0';
 const SUPA_URL = 'https://phascfbkngcliuafraqj.supabase.co';
 const SUPA_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InBoYXNjZmJrbmdjbGl1YWZyYXFqIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTY2NDc5NzksImV4cCI6MjExMjIyMzk3OX0.6eKahsMs6j86vWxP1GStdwyXtM-1DSUiqWy6Ns3ibIw';
 const sb = window.supabase.createClient(SUPA_URL, SUPA_KEY, {
@@ -205,7 +205,83 @@ function pintarQR(el, texto) {
   el.innerHTML = qr.createSvgTag({ cellSize: 4, margin: 0, scalable: true });
 }
 
-// "Pregunta 2 de 5", o "Desempate de la pregunta 2" (y "Desempate 2 de la pregunta 2" si se vuelve a empatar)
+// La tarjeta de invitación (código + QR) como imagen PNG, para mandarla por chat o proyectarla
+function caminoRedondo(c, x, y, w, h, r) {
+  c.beginPath();
+  c.moveTo(x + r, y); c.arcTo(x + w, y, x + w, y + h, r); c.arcTo(x + w, y + h, x, y + h, r);
+  c.arcTo(x, y + h, x, y, r); c.arcTo(x, y, x + w, y, r); c.closePath();
+}
+async function imagenInvitacion(codigo, titulo) {
+  if (document.fonts) await Promise.all(['500 36px Rubik', '900 150px Rubik'].map(f => document.fonts.load(f).catch(() => {})));
+  const W = 1200, H = 675, k = 2;
+  const TINTA = '#1B1B3A', ROJO = '#D81E28', SOL = '#FFCC29', BLANCO = '#FFFFFF';
+  const lienzo = document.createElement('canvas');
+  lienzo.width = W * k; lienzo.height = H * k;
+  const c = lienzo.getContext('2d');
+  c.scale(k, k);
+  c.fillStyle = SOL; c.fillRect(0, 0, W, H);
+  c.textBaseline = 'alphabetic';
+
+  // el nombre de la encuesta arriba, si tiene
+  const ch = 440, cx = 80, cw = W - 160;
+  const cy = titulo ? 160 : Math.round((H - ch) / 2);
+  if (titulo) {
+    let fs = 52;
+    const fuenteT = () => `900 ${fs}px Rubik, sans-serif`;
+    c.font = fuenteT();
+    while (c.measureText(titulo).width > cw && fs > 24) { fs -= 2; c.font = fuenteT(); }
+    c.fillStyle = TINTA; c.textAlign = 'center';
+    c.fillText(titulo, W / 2, 112);
+  }
+
+  // la tarjeta: blanca, borde de tinta y sombra dura
+  c.fillStyle = TINTA; caminoRedondo(c, cx + 12, cy + 12, cw, ch, 36); c.fill();
+  c.fillStyle = BLANCO; caminoRedondo(c, cx, cy, cw, ch, 36); c.fill();
+  c.lineWidth = 6; c.strokeStyle = TINTA; c.stroke();
+
+  // el QR a la derecha
+  const qs = 330, qx = cx + cw - 56 - qs, qy = cy + (ch - qs) / 2;
+  caminoRedondo(c, qx, qy, qs, qs, 22); c.fillStyle = BLANCO; c.fill(); c.lineWidth = 6; c.stroke();
+  if (window.qrcode) {
+    const qr = window.qrcode(0, 'M');
+    qr.addData(enlaceSala(codigo)); qr.make();
+    const n = qr.getModuleCount(), celda = Math.floor((qs - 44) / n), x0 = qx + (qs - celda * n) / 2, y0 = qy + (qs - celda * n) / 2;
+    c.fillStyle = '#000000';
+    for (let f = 0; f < n; f++) for (let col = 0; col < n; col++) if (qr.isDark(f, col)) c.fillRect(x0 + col * celda, y0 + f * celda, celda, celda);
+  }
+
+  // "Código para entrar" y el código grande, que se achica si no cabe
+  const lx = cx + 64, ancho = qx - 44 - lx;
+  c.textAlign = 'left';
+  c.fillStyle = TINTA; c.font = '500 36px Rubik, sans-serif';
+  c.fillText('Código para entrar', lx, cy + 162);
+  let fs = 170, sep, anchos;
+  const medir = () => {
+    c.font = `900 ${fs}px Rubik, sans-serif`;
+    sep = fs * 0.08;
+    anchos = [...codigo].map(l => c.measureText(l).width);
+    return anchos.reduce((a, b) => a + b, 0) + sep * (anchos.length - 1);
+  };
+  while (medir() > ancho && fs > 60) fs -= 4;
+  c.fillStyle = ROJO;
+  let x = lx;
+  [...codigo].forEach((l, i) => { c.fillText(l, x, cy + 200 + fs * 0.72); x += anchos[i] + sep; });
+
+  return new Promise(r => lienzo.toBlob(r, 'image/png'));
+}
+// En el celular abre "compartir" (guardar en fotos, mandar por WhatsApp…); en el PC la descarga
+async function entregarImagen(blob, nombre) {
+  const archivo = new File([blob], nombre, { type: 'image/png' });
+  if (matchMedia('(pointer: coarse)').matches && navigator.canShare?.({ files: [archivo] })) {
+    try { await navigator.share({ files: [archivo] }); return; } catch (e) { if (e.name === 'AbortError') return; }
+  }
+  const url = URL.createObjectURL(blob);
+  const a = Object.assign(document.createElement('a'), { href: url, download: nombre });
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
+}
+
+// "Pregunta 2 de 5", o "Desempate de la pregunta 2\" (y "Desempate 2 de la pregunta 2" si se vuelve a empatar)
 const etiquetaPregunta = d => (d.ronda > 1
   ? `${d.ronda === 2 ? 'Desempate' : `Desempate ${d.ronda - 1}`} de la pregunta ${d.numero}`
   : `Pregunta ${d.numero} de ${d.total}`);
@@ -884,6 +960,7 @@ function vistaAnfitrion(gen) {
   app.classList.add('ancho');
   app.innerHTML = cargando('Abriendo tu sala');
   let clave = null, actualizar = null, datos = null;
+  let tarjetaInv = null;   // la imagen de la invitación, lista antes de que la pidan (compartir necesita el toque fresco)
 
   const barra = d => `<div class="barra"><span>${d.titulo ? esc(d.titulo) : 'Tu sala'}, código <strong>${esc(d.codigo)}</strong></span>
     <button class="enlace" data-acc="salir">Salir</button></div>`;
@@ -932,6 +1009,12 @@ function vistaAnfitrion(gen) {
           parar(); borrar(K_ANF); ir('/');
         }
         break;
+      case 'bajar-inv': {
+        const blob = await (tarjetaInv || imagenInvitacion(datos.codigo, datos.titulo || ''));
+        if (!blob) { aviso('No se pudo crear la imagen'); break; }
+        await entregarImagen(blob, `Sala ${datos.codigo}.png`);
+        break;
+      }
       case 'sacar': {
         const p = datos.participantes.find(x => x.id === btn.dataset.id);
         if (p && await confirmar(`¿Sacar a ${p.nombre} de la sala?`, 'Sacar')) accion('sacar', { p_participante: p.id }, btn);
@@ -979,8 +1062,9 @@ function vistaAnfitrion(gen) {
       <div class="sala-grid">
         <div class="pila-g">
           <div class="invitacion">
-            <div><p>Código para entrar</p><div class="cod">${esc(d.codigo)}</div></div>
+            <div class="inv-txt"><p>Código para entrar</p><div class="cod">${esc(d.codigo)}</div></div>
             <div class="qr" role="img" aria-label="Código QR para entrar a la sala"></div>
+            <button class="btn chico sec inv-bajar" data-acc="bajar-inv">Descargar tarjeta</button>
           </div>
           <div class="pila">
             <button class="btn ancho" data-acc="iniciar" disabled>Iniciar votación</button>
@@ -990,6 +1074,7 @@ function vistaAnfitrion(gen) {
         <section class="caja"><h2 class="contador" id="cuantos"></h2><ul class="gente" id="gente"></ul></section>
       </div>`;
     pintarQR(app.querySelector('.qr'), enlaceSala(d.codigo));
+    tarjetaInv = imagenInvitacion(d.codigo, d.titulo || '').catch(() => null);
     return d2 => {
       app.querySelector('#cuantos').textContent = `En la sala: ${d2.participantes.length}`;
       pintarSiCambia(app.querySelector('#gente'), listaGente(d2, false));

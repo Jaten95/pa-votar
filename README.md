@@ -45,6 +45,7 @@ supabase/esquema.sql   tablas y funciones de la base (ya aplicadas en el proyect
 
 ## Versiones
 
+- 1.13.0: botón "Descargar tarjeta" en la sala del anfitrión: baja una imagen con el nombre de la encuesta, el código y el QR (en el celular abre compartir).
 - 1.12.1: la tarjeta de invitación muestra solo el código y el QR, sin la dirección.
 - 1.12.0: el editor tiene dos pestañas arriba: "Encuesta" (las preguntas) y "Resultados" (por sala, con barras y porcentajes por pregunta, quién votó por qué y la vista "Por persona").
 - 1.11.0: la letra de letrero queda solo en el logo; el nombre de la encuesta es obligatorio; "Volver" en el editor lleva a Mis encuestas; el participante ve el mismo sobre del anfitrión y se le abre igual.
