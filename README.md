@@ -45,6 +45,7 @@ supabase/esquema.sql   tablas y funciones de la base (ya aplicadas en el proyect
 
 ## Versiones
 
+- 1.12.0: el editor tiene dos pestañas arriba: "Encuesta" (las preguntas) y "Resultados" (por sala, con barras y porcentajes por pregunta, quién votó por qué y la vista "Por persona").
 - 1.11.0: la letra de letrero queda solo en el logo; el nombre de la encuesta es obligatorio; "Volver" en el editor lleva a Mis encuestas; el participante ve el mismo sobre del anfitrión y se le abre igual.
 - 1.10.0: en la encuesta, "Votaciones de esta encuesta" muestra quién votó por qué en cada sala terminada.
 - 1.9.0: pantalla de carga con banderines en ola (al abrir una encuesta muestra su nombre y código).

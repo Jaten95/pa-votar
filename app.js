@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '1.11.0';
+const VERSION = '1.12.0';
 const SUPA_URL = 'https://phascfbkngcliuafraqj.supabase.co';
 const SUPA_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InBoYXNjZmJrbmdjbGl1YWZyYXFqIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTY2NDc5NzksImV4cCI6MjExMjIyMzk3OX0.6eKahsMs6j86vWxP1GStdwyXtM-1DSUiqWy6Ns3ibIw';
 const sb = window.supabase.createClient(SUPA_URL, SUPA_KEY, {
@@ -326,7 +326,7 @@ function enrutar() {
   app.classList.remove('ancho');
   window.scrollTo(0, 0);
   const r = ruta();
-  if (r === '/crear') return vistaCrear();
+  if (r === '/crear' || r === '/crear/resultados') return vistaCrear(r === '/crear/resultados' ? 'resultados' : 'encuesta');
   if (r === '/encuestas') return vistaMisEncuestas();
   if (r.startsWith('/encuesta/')) return vistaAbrirEncuesta(r.slice('/encuesta/'.length), gen);
   if (r === '/anfitrion') return vistaAnfitrion(gen);
@@ -540,7 +540,7 @@ async function vistaAbrirEncuesta(codigo, gen) {
   }
 }
 
-function vistaCrear() {
+function vistaCrear(seccionInicial = 'encuesta') {
   const b = normalizarEncuesta(leer(K_BORRADOR));
   let cambios = 0;   // para no marcar como guardado algo que se escribió mientras se guardaba
   const salvar = () => guardar(K_BORRADOR, b);
@@ -556,53 +556,109 @@ function vistaCrear() {
   }
   const pintarEstado = () => { const el = app.querySelector('#estado'); if (el) el.innerHTML = htmlEstado(); };
 
-  // Votaciones de esta encuesta: quién votó por qué en cada sala terminada (solo se ve aquí)
-  let historial = null;            // null = cargando, lista de salas, o { error }
-  const abiertas = new Set();      // salas que la persona desplegó
-  let tocadas = false;             // mientras no toque ninguna, la más reciente sale abierta
-  function htmlHistorial() {
-    const cab = `<h2>Votaciones de esta encuesta</h2>
-      <p class="nota">Quién votó por qué en cada sala terminada. Solo se ve aquí; las salas se borran a los 7 días.</p>`;
-    if (historial === null) return cab + '<p class="suave puntos">Cargando</p>';
-    if (historial.error) return cab + `<p class="error">${esc(historial.error)}</p><p><button class="enlace" data-acc="recargar-hist">Reintentar</button></p>`;
-    if (!historial.length) return cab + '<p class="suave">Todavía no hay votaciones de esta encuesta.</p>';
-    return cab + historial.map((sala, i) => {
-      const fecha = new Date(sala.creada).toLocaleString('es-CO', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
-      const cabeza = `<span class="sh-cod">Sala ${esc(sala.codigo)}</span><span class="sh-info">${esc(fecha)}, ${plural(sala.personas, 'persona', 'personas')}</span>`;
-      if (sala.estado !== 'terminada') {
-        return `<div class="sala-hist en-curso"><div class="sh-cab">${cabeza}</div>
-          <p class="nota">${sala.estado === 'lobby' ? 'Todavía no ha empezado.' : 'En curso.'} Los votos se ven cuando termine.</p></div>`;
-      }
-      const abierta = abiertas.has(sala.codigo) || (!tocadas && i === 0);
-      return `<details class="sala-hist" data-sala="${esc(sala.codigo)}"${abierta ? ' open' : ''}><summary class="sh-cab">${cabeza}</summary>
-        ${(sala.preguntas || []).map(q => `<div class="ph">
-          <p class="num-preg">${etiquetaPregunta(q)}</p>
-          <p class="ph-txt">${esc(q.texto)}</p>
-          <ul class="ph-ops">${q.opciones.map(o => `<li class="${q.ganadores.includes(o.label) ? 'gana' : ''}${o.votos ? '' : ' cero'}">
-              <div class="ph-op"><strong>${esc(o.label)}</strong><span>${plural(o.votos, 'voto', 'votos')}</span></div>
-              ${o.votantes.length ? `<div class="ph-quien">${o.votantes.map(n => `<span>${esc(n)}</span>`).join('')}</div>` : ''}
-            </li>`).join('')}</ul>
-          ${q.sin_voto.length ? `<p class="nota">No votaron: ${esc(q.sin_voto.join(', '))}</p>` : ''}
-        </div>`).join('')}
-      </details>`;
-    }).join('');
+  // Pestañas: "Encuesta" (el editor) y "Resultados" (quién ganó y quién votó por qué, por sala; solo se ve aquí)
+  let seccion = seccionInicial;
+  let historial = null;            // null = cargando, lista de salas (la más reciente primero), o { error }
+  let salaSel = null;              // código de la sala que se está viendo
+  let vistaRes = 'resumen';        // 'resumen' (por pregunta) o 'persona'
+  const terminadas = () => Array.isArray(historial) ? historial.filter(s => s.estado === 'terminada').length : 0;
+  const fechaSala = s => new Date(s.creada).toLocaleString('es-CO', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
+  const unir = l => l.length > 1 ? l.slice(0, -1).join(', ') + ' y ' + l[l.length - 1] : (l[0] || '');
+
+  function htmlPestanas() {
+    const n = terminadas();
+    const tab = (id, txt) => `<button role="tab" id="tab-${id}" aria-controls="panel-${id}" aria-selected="${seccion === id}" tabindex="${seccion === id ? 0 : -1}" data-acc="seccion" data-s="${id}">${txt}</button>`;
+    return tab('encuesta', 'Encuesta') + tab('resultados', `Resultados${n ? ` <span class="pest-n" id="pest-n">${n}</span>` : ''}`);
   }
-  function atarDetalles() {
-    app.querySelectorAll('details.sala-hist').forEach(d => {
-      d.ontoggle = () => {
-        tocadas = true;
-        app.querySelectorAll('details.sala-hist').forEach(x => { if (x.open) abiertas.add(x.dataset.sala); else abiertas.delete(x.dataset.sala); });
-      };
+
+  function htmlPreguntaRes(q) {
+    const total = q.opciones.reduce((s, o) => s + o.votos, 0);
+    const empate = q.ganadores.length > 1;
+    return `<section class="res-preg">
+        <p class="num-preg">${etiquetaPregunta(q)}</p>
+        <h3>${esc(q.texto)}</h3>
+        <p class="nota">${total} de ${plural(total + q.sin_voto.length, 'persona votó', 'personas votaron')}</p>
+        <ul class="res-ops">${q.opciones.map(o => {
+          const pct = total ? Math.round((o.votos / total) * 100) : 0;
+          const gana = q.ganadores.includes(o.label);
+          return `<li class="${gana ? 'gana' : ''}${o.votos ? '' : ' cero'}">
+            <div class="res-fila"><span class="op">${esc(o.label)}${gana ? ` <span class="gano">${empate ? 'Empató' : 'Ganó'}</span>` : ''}</span>
+              <span class="n">${plural(o.votos, 'voto', 'votos')}, ${pct}%</span></div>
+            <div class="res-barra" aria-hidden="true"><div style="width:${pct}%"></div></div>
+            ${o.votantes.length ? `<div class="ph-quien">${o.votantes.map(n => `<span>${esc(n)}</span>`).join('')}</div>` : ''}
+          </li>`;
+        }).join('')}</ul>
+        ${q.sin_voto.length ? `<p class="nota">No votaron: ${esc(unir(q.sin_voto))}</p>` : ''}
+      </section>`;
+  }
+
+  function htmlPersonas(sala) {
+    // cada persona con lo que votó en cada pregunta (como las respuestas individuales de un formulario)
+    const gente = [];
+    const voto = new Map();
+    (sala.preguntas || []).forEach((q, k) => {
+      q.opciones.forEach(o => o.votantes.forEach(n => { if (!gente.includes(n)) gente.push(n); voto.set(n + '\n' + k, o.label); }));
+      q.sin_voto.forEach(n => { if (!gente.includes(n)) gente.push(n); });
     });
+    if (!gente.length) return '<p class="suave">Nadie votó en esta sala.</p>';
+    gente.sort((x, y) => x.localeCompare(y, 'es', { sensitivity: 'base' }));   // en orden alfabético, para encontrar a alguien rápido
+    return gente.map(n => `<section class="res-persona"><h3>${esc(n)}</h3>
+        <ul>${(sala.preguntas || []).map((q, k) => {
+          const v = voto.get(n + '\n' + k);
+          const ronda = q.ronda > 1 ? ` <span class="ronda">${q.ronda === 2 ? 'Desempate' : `Desempate ${q.ronda - 1}`}</span>` : '';
+          return `<li><span class="q">${q.numero}. ${esc(q.texto)}${ronda}</span>${v ? `<strong>${esc(v)}</strong>` : '<span class="no">No votó</span>'}</li>`;
+        }).join('')}</ul></section>`).join('');
+  }
+
+  function htmlResultados() {
+    const vacio = txt => `<div class="res-vacio"><div class="urna-chica" aria-hidden="true"><span>★</span></div><p>${txt}</p></div>`;
+    if (!b.codigo) return vacio('Guarda la encuesta y publícala. Cuando termine una votación, aquí ves quién ganó y quién votó por qué.');
+    if (historial === null) return '<p class="suave puntos">Cargando</p>';
+    if (historial.error) return `<p class="error">${esc(historial.error)}</p><p><button class="enlace" data-acc="recargar-hist">Reintentar</button></p>`;
+    if (!historial.length) return vacio('Todavía no hay votaciones de esta encuesta. Publícala y, cuando termine la votación, aquí ves quién ganó y quién votó por qué.');
+    const sala = historial.find(s => s.codigo === salaSel) || historial.find(s => s.estado === 'terminada') || historial[0];
+    salaSel = sala.codigo;
+    const selector = historial.length > 1
+      ? `<div class="salas-sel" role="group" aria-label="Elige la sala">${historial.map(s => `
+          <button data-acc="sala" data-sala="${esc(s.codigo)}" aria-pressed="${s.codigo === sala.codigo}">
+            <strong>Sala ${esc(s.codigo)}</strong><span>${s.estado === 'terminada' ? esc(fechaSala(s)) : s.estado === 'lobby' ? 'Sin empezar' : 'En curso'}</span></button>`).join('')}
+        </div>` : '';
+    const cab = `<div class="res-cab">
+        <div><h2>Sala ${esc(sala.codigo)}</h2><p class="suave">${esc(fechaSala(sala))}, ${plural(sala.personas, 'persona', 'personas')}</p></div>
+        <button class="enlace" data-acc="recargar-hist">Actualizar</button>
+      </div>`;
+    if (sala.estado !== 'terminada') {
+      return selector + cab + `<div class="caja"><p>${sala.estado === 'lobby' ? 'Esta sala todavía no ha empezado.' : 'Esta votación sigue en curso.'} Los resultados salen aquí cuando termine.</p></div>`;
+    }
+    return selector + cab + `
+      <div class="tipo" role="group" aria-label="Cómo ver los resultados">
+        <button type="button" data-acc="vista-res" data-v="resumen" aria-pressed="${vistaRes === 'resumen'}">Por pregunta</button>
+        <button type="button" data-acc="vista-res" data-v="persona" aria-pressed="${vistaRes === 'persona'}">Por persona</button>
+      </div>
+      <div class="pila-g">${vistaRes === 'resumen' ? (sala.preguntas || []).map(htmlPreguntaRes).join('') : htmlPersonas(sala)}</div>
+      <p class="nota">Solo se ve aquí, nadie de la sala recibe aviso. Las salas se borran a los 7 días.</p>`;
   }
   function pintarHistorial() {
-    const el = app.querySelector('#historial');
-    if (el) { el.innerHTML = htmlHistorial(); atarDetalles(); }
+    const el = app.querySelector('#panel-resultados');
+    if (el) el.innerHTML = htmlResultados();
+    const tabs = app.querySelector('.pestanas');
+    if (tabs) tabs.innerHTML = htmlPestanas();
   }
-  async function cargarHistorial() {
+  function cambiarSeccion(s, foco) {
+    if (s === seccion) return;
+    seccion = s;
+    history.replaceState(null, '', '#/crear' + (s === 'resultados' ? '/resultados' : ''));
+    app.querySelector('.pestanas').innerHTML = htmlPestanas();
+    app.querySelector('#panel-encuesta').hidden = s !== 'encuesta';
+    app.querySelector('#panel-resultados').hidden = s !== 'resultados';
+    app.querySelector('.pie-fijo').hidden = s !== 'encuesta';
+    if (foco) app.querySelector(`#tab-${s}`)?.focus();
+    if (s === 'resultados' && b.codigo) cargarHistorial(true);
+  }
+  async function cargarHistorial(callado = false) {
     if (!b.codigo) return;
     const codigo = b.codigo;
-    historial = null; pintarHistorial();
+    if (!callado || !Array.isArray(historial)) { historial = null; pintarHistorial(); }
     try { historial = await rpc('resultados_encuesta', { p_codigo: codigo }); }
     catch (ex) { historial = { error: ex.message }; }
     if (b.codigo === codigo) pintarHistorial();
@@ -611,7 +667,8 @@ function vistaCrear() {
   function pintar(enfocar) {
     app.innerHTML = `
       <div class="barra"><button class="enlace" data-ir="/encuestas">Volver</button><button class="enlace" data-acc="nueva">Nueva encuesta</button></div>
-      <div class="pila-g">
+      <div class="pestanas" role="tablist" aria-label="Tu encuesta">${htmlPestanas()}</div>
+      <div class="pila-g" id="panel-encuesta" role="tabpanel" aria-labelledby="tab-encuesta"${seccion === 'encuesta' ? '' : ' hidden'}>
         <div class="pila"><h2>Tu encuesta</h2><div id="estado" class="pila">${htmlEstado()}</div></div>
         <label class="campo"><span>Nombre de la encuesta</span>
           <input class="entrada" id="titulo" maxlength="80" value="${esc(b.titulo)}" placeholder="Premios de fin de año" aria-describedby="e-titulo"></label>
@@ -635,15 +692,14 @@ function vistaCrear() {
             : '<p class="nota">Las opciones serán los nombres de quienes estén en la sala al iniciar.</p>'}
           </section>`).join('')}
         <button class="btn ancho sec" data-acc="agregar-preg">Agregar pregunta</button>
-        ${b.codigo ? `<section class="historial pila" id="historial">${htmlHistorial()}</section>` : ''}
         ${b.codigo ? '<p><button class="enlace" data-acc="borrar">Borrar esta encuesta</button></p>' : ''}
         <p class="error" id="e-crear" hidden></p>
       </div>
-      <div class="pie-fijo"><div class="dos">
+      <div class="pila-g" id="panel-resultados" role="tabpanel" aria-labelledby="tab-resultados"${seccion === 'resultados' ? '' : ' hidden'}>${htmlResultados()}</div>
+      <div class="pie-fijo"${seccion === 'encuesta' ? '' : ' hidden'}><div class="dos">
         <button class="btn sec" id="guardar">Guardar</button>
         <button class="btn" id="publicar">Publicar</button>
       </div></div>`;
-    atarDetalles();
     if (enfocar) app.querySelector(enfocar)?.focus();
   }
 
@@ -698,8 +754,12 @@ function vistaCrear() {
   };
 
   app.onkeydown = e => {
-    // Enter en una opción salta a la siguiente (o crea una nueva)
     const t = e.target;
+    if (t.getAttribute('role') === 'tab' && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+      e.preventDefault();
+      return cambiarSeccion(seccion === 'encuesta' ? 'resultados' : 'encuesta', true);
+    }
+    // Enter en una opción salta a la siguiente (o crea una nueva)
     if (e.key !== 'Enter' || t.dataset.campo !== 'opcion') return;
     e.preventDefault();
     const i = +t.closest('.pregunta-ed').dataset.i, j = +t.dataset.j, p = b.preguntas[i];
@@ -716,8 +776,16 @@ function vistaCrear() {
     const i = sec ? +sec.dataset.i : -1;
     const p = b.preguntas[i];
     switch (btn.dataset.acc) {
+      case 'seccion':
+        return cambiarSeccion(btn.dataset.s);
+      case 'sala':
+        salaSel = btn.dataset.sala; pintarHistorial();
+        return;
+      case 'vista-res':
+        vistaRes = btn.dataset.v; pintarHistorial();
+        return;
       case 'recargar-hist':
-        cargarHistorial();
+        cargarHistorial(true);
         return;
       case 'copiar':
         try { await navigator.clipboard.writeText(fmtCod(b.codigo)); aviso('Código copiado'); }
@@ -888,7 +956,7 @@ function vistaAnfitrion(gen) {
         accion('siguiente', {}, btn);
         break;
       case 'otra':
-        parar(); borrar(K_ANF); ir('/crear');
+        parar(); borrar(K_ANF); ir('/crear/resultados');   // vuelve directo a los resultados de la sala que acaba de terminar
         break;
       default: break;
     }
