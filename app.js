@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '1.8.0';
+const VERSION = '1.9.0';
 const SUPA_URL = 'https://phascfbkngcliuafraqj.supabase.co';
 const SUPA_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InBoYXNjZmJrbmdjbGl1YWZyYXFqIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTY2NDc5NzksImV4cCI6MjExMjIyMzk3OX0.6eKahsMs6j86vWxP1GStdwyXtM-1DSUiqWy6Ns3ibIw';
 const sb = window.supabase.createClient(SUPA_URL, SUPA_KEY, {
@@ -64,7 +64,25 @@ function confirmar(texto, si = 'Sí', no = 'Cancelar') {
   });
 }
 
-function cargando() { return '<p class="suave puntos" style="padding-top:30vh;text-align:center">Cargando</p>'; }
+function cargando(texto = 'Cargando', boleta = '') {
+  const colores = ['#D81E28', '#1E4FD8', '#FFFFFF', '#0E7C44', '#FF5FA2'];
+  const banderas = colores.map((c, i) => {
+    const x = 18 + i * 31, t = (x + 4) / 168, y = 6 + 2 * 22 * t * (1 - t);
+    return `<g class="mb" style="animation-delay:${(i * 0.12).toFixed(2)}s"><polygon points="${x - 12},${y.toFixed(1)} ${x + 12},${y.toFixed(1)} ${x},${(y + 30).toFixed(1)}" fill="${c}" stroke="#1B1B3A" stroke-width="2.5" stroke-linejoin="round"/></g>`;
+  }).join('');
+  return `<div class="cargando" role="status" aria-live="polite">
+    <svg class="mini-banderines" viewBox="0 0 160 64" aria-hidden="true"><path d="M-4 6 Q 80 50 164 6" fill="none" stroke="#1B1B3A" stroke-width="2.5"/>${banderas}</svg>
+    <p class="cargando-t">${esc(texto)}</p>
+    ${boleta ? `<div class="mi-voto"><span class="talon" aria-hidden="true"></span><span>${boleta}</span></div>` : ''}
+    <p class="cargando-lento" hidden>Está tardando más de lo normal. Revisa tu conexión, seguimos intentando.</p>
+  </div>`;
+}
+// Muestra la carga solo si demora (para que no parpadee) y avisa si tarda mucho. Devuelve con qué cancelarla.
+function cargaDemorada(gen, texto, boleta) {
+  const t1 = setTimeout(() => { if (gen === generacion) app.innerHTML = cargando(texto, boleta); }, 180);
+  const t2 = setTimeout(() => { const el = gen === generacion && app.querySelector('.cargando-lento'); if (el) el.hidden = false; }, 8000);
+  return () => { clearTimeout(t1); clearTimeout(t2); };
+}
 
 function mensaje(titulo, texto, boton, alTocar) {
   app.innerHTML = `<div class="espera pila"><h2>${esc(titulo)}</h2><p>${esc(texto)}</p>
@@ -483,7 +501,6 @@ const olvidarEncuesta = codigo => guardar(K_MIS, (leer(K_MIS) || []).filter(x =>
 
 async function vistaAbrirEncuesta(codigo, gen) {
   codigo = limpiarCod(codigo);
-  app.innerHTML = cargando();
   const actual = leer(K_BORRADOR);
   if (actual?.codigo === codigo && actual.sucio) { location.replace('#/crear'); return; }   // seguir con los cambios sin guardar
   if (actual?.sucio && tieneContenido(actual)
@@ -491,17 +508,24 @@ async function vistaAbrirEncuesta(codigo, gen) {
     location.replace('#/crear');
     return;
   }
+  const info = (leer(K_MIS) || []).find(x => x.codigo === codigo);
+  const boleta = info?.titulo
+    ? `${esc(info.titulo)} <strong>${esc(fmtCod(codigo))}</strong>`
+    : `Código <strong>${esc(fmtCod(codigo))}</strong>`;
+  const listo = cargaDemorada(gen, 'Abriendo tu encuesta', boleta);
   try {
     const e = await rpc('abrir_encuesta', { p_codigo: codigo });
+    listo();
     if (gen !== generacion) return;
     const b = normalizarEncuesta(e);
     guardar(K_BORRADOR, b);
     recordarEncuesta(b);
     location.replace('#/crear');
   } catch (ex) {
+    listo();
     if (gen !== generacion) return;
     if (/no existe/i.test(ex.message)) olvidarEncuesta(codigo);
-    mensaje('No se pudo abrir la encuesta', ex.message, 'Volver al inicio', () => ir('/'));
+    mensaje('No se pudo abrir la encuesta', ex.message, 'Volver a mis encuestas', () => ir('/encuestas'));
   }
 }
 
@@ -708,7 +732,7 @@ function vistaAnfitrion(gen) {
   const ses = leer(K_ANF);
   if (!ses) return ir('/');
   app.classList.add('ancho');
-  app.innerHTML = cargando();
+  app.innerHTML = cargando('Abriendo tu sala');
   let clave = null, actualizar = null, datos = null;
 
   const barra = d => `<div class="barra"><span>${d.titulo ? esc(d.titulo) : 'Tu sala'}, código <strong>${esc(d.codigo)}</strong></span>
@@ -939,7 +963,7 @@ function vistaAnfitrion(gen) {
 function vistaParticipante(gen) {
   const yo = leer(K_YO);
   if (!yo) return ir('/');
-  app.innerHTML = cargando();
+  app.innerHTML = cargando('Entrando a la sala', `Sala <strong>${esc(yo.codigo)}</strong>`);
   let clave = null, actualizar = null;
   let votadoEn = null;   // pregunta en la que acabo de votar, por si la consulta llega antes que el voto
 

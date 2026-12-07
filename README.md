@@ -45,6 +45,7 @@ supabase/esquema.sql   tablas y funciones de la base (ya aplicadas en el proyect
 
 ## Versiones
 
+- 1.9.0: pantalla de carga con banderines en ola (al abrir una encuesta muestra su nombre y código).
 - 1.8.0: botones "Crear encuesta" y "Mis encuestas" en el inicio; la lista y "Abrir con código" pasan a su propia página.
 - 1.7.0: "Crear una encuesta nueva" arriba; la que estás editando se marca en la lista con "Seguir editando".
 - 1.6.0: X en las tarjetas del inicio para salir de la sala donde votas o dejar la que manejas.
