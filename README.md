@@ -25,7 +25,7 @@ Al final el anfitrión ve el resumen con el ganador de cada pregunta. Los votos 
 
 ## Cómo está armado
 
-Página estática (sin build) publicada con GitHub Pages, y Supabase como base de datos.
+Página estática (sin build) publicada con GitHub Pages (Settings > Pages > Deploy from a branch: `main`, carpeta `/ (root)`), y Supabase como base de datos.
 
 Diseño "Verbena": fiesta de barrio con banderines que se mecen (se dibujan según el ancho de la pantalla), letra de letrero pintado (Shrikhand) con Rubik, boletas de rifa para votar, una urna donde cae la papeleta y un sobre de correo aéreo con sello que se parte.
 
@@ -36,7 +36,6 @@ app.js          toda la app: rutas, pantallas de anfitrión y participante, sinc
 icono.svg       ícono
 supabase/esquema.sql   tablas y funciones de la base (ya aplicadas en el proyecto "votaciones")
 .github/workflows/supabase-ping.yml   consulta mínima cada 3 días para que Supabase no pause el proyecto gratis
-.github/workflows/publicar.yml       publica la página en GitHub Pages en cada push a main (Pages > Source: GitHub Actions)
 ```
 
 - Las tablas tienen RLS sin políticas: la página no puede leerlas ni escribirlas directo. Todo pasa por funciones (`guardar_encuesta`, `abrir_encuesta`, `borrar_encuesta`, `crear_sala`, `unirse`, `sacar`, `iniciar`, `votar`, `cerrar_votacion`, `abrir_sobre`, `siguiente`, `desempatar`, `salir`, `estado_anfitrion`, `estado_participante`) que revisan el token secreto del anfitrión o del participante.
