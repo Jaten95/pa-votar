@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '1.3.0';
+const VERSION = '1.4.0';
 const SUPA_URL = 'https://phascfbkngcliuafraqj.supabase.co';
 const SUPA_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InBoYXNjZmJrbmdjbGl1YWZyYXFqIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTY2NDc5NzksImV4cCI6MjExMjIyMzk3OX0.6eKahsMs6j86vWxP1GStdwyXtM-1DSUiqWy6Ns3ibIw';
 const sb = window.supabase.createClient(SUPA_URL, SUPA_KEY, {
@@ -132,6 +132,10 @@ function pintarQR(el, texto) {
   el.innerHTML = qr.createSvgTag({ cellSize: 4, margin: 0, scalable: true });
 }
 
+// "Pregunta 2 de 5", o "Desempate de la pregunta 2" (y "Desempate 2 de la pregunta 2" si se vuelve a empatar)
+const etiquetaPregunta = d => (d.ronda > 1
+  ? `${d.ronda === 2 ? 'Desempate' : `Desempate ${d.ronda - 1}`} de la pregunta ${d.numero}`
+  : `Pregunta ${d.numero} de ${d.total}`);
 const enlaceSala = codigo => `${location.origin}${location.pathname}?sala=${codigo}`;
 const textoEnlace = () => (location.host + location.pathname).replace(/\/(index\.html)?$/, '');
 
@@ -616,7 +620,7 @@ function vistaAnfitrion(gen) {
     redOk();
     if (gen !== generacion) return;
     datos = d;
-    const c = d.estado === 'lobby' ? 'lobby' : d.estado === 'terminada' ? 'fin' : (d.fase === 'votando' ? 'votar' : 'sobre') + d.numero;
+    const c = d.estado === 'lobby' ? 'lobby' : d.estado === 'terminada' ? 'fin' : (d.fase === 'votando' ? 'votar' : 'sobre') + d.pregunta.id;
     if (c !== clave) {
       clave = c;
       if (c === 'lobby') actualizar = anfLobby(d);
@@ -655,6 +659,12 @@ function vistaAnfitrion(gen) {
       case 'cerrar': {
         const faltan = datos.participantes.filter(p => !p.voto).length;
         if (await confirmar(`${faltan === 1 ? 'Falta' : 'Faltan'} ${plural(faltan, 'persona', 'personas')} por votar. ¿Cerrar esta pregunta con los votos que hay?`, 'Cerrar votación')) accion('cerrar_votacion', {}, btn);
+        break;
+      }
+      case 'desempatar': {
+        const g = datos.ganadores || [];
+        const lista = g.slice(0, -1).join(', ') + ' y ' + g[g.length - 1];
+        if (await confirmar(`¿Volver a votar solo entre ${lista}? Votan las mismas personas.`, 'Desempatar')) accion('desempatar', {}, btn);
         break;
       }
       case 'siguiente':
@@ -708,7 +718,7 @@ function vistaAnfitrion(gen) {
     app.innerHTML = `${barra(d)}
       <div class="sala-grid">
         <div class="pila-g">
-          <div class="pila"><p class="num-preg">Pregunta ${d.numero} de ${d.total}</p><p class="texto-preg">${esc(d.pregunta.texto)}</p></div>
+          <div class="pila"><p class="num-preg">${etiquetaPregunta(d)}</p><p class="texto-preg">${esc(d.pregunta.texto)}</p></div>
           <div class="pila"><p class="contador" id="cont"></p><div class="progreso"><div id="prog" style="width:0"></div></div></div>
           <div class="pila"><button class="btn sec" data-acc="cerrar">Cerrar votación ya</button>
             <p class="nota">Si alguien no va a votar, ciérrala aquí o sácalo de la sala. El sobre sale solo cuando todos votan.</p></div>
@@ -738,7 +748,7 @@ function vistaAnfitrion(gen) {
 
     app.innerHTML = `${barra(d)}
       <div class="angosto pila-g">
-        <div class="pila"><p class="num-preg">Pregunta ${d.numero} de ${d.total}</p><p class="texto-preg">${esc(d.pregunta.texto)}</p></div>
+        <div class="pila"><p class="num-preg">${etiquetaPregunta(d)}</p><p class="texto-preg">${esc(d.pregunta.texto)}</p></div>
         <div>
           <div class="escena-sobre${abierta ? ' abierta listo quieto' : ''}">
             <div class="rayos" aria-hidden="true"></div>
@@ -766,7 +776,9 @@ function vistaAnfitrion(gen) {
               <li class="${g.includes(r.label) ? 'gana' : ''}"><div class="fila"><span>${esc(r.label)}</span><span>${r.votos}</span></div>
               <div class="barra-r"><div style="width:${(r.votos / max) * 100}%"></div></div></li>`).join('')}
             </ul></section>
-          <button class="btn ancho" data-acc="siguiente">${ultima ? 'Ver resumen' : 'Siguiente pregunta'}</button>
+          ${g.length > 1 ? `<div class="pila"><button class="btn ancho oro" data-acc="desempatar">Desempatar</button>
+            <p class="nota">Se vuelve a votar solo entre ${esc(nombre)}, con las mismas personas. Si prefieres dejar el empate, dale ${ultima ? 'Ver resumen' : 'Siguiente pregunta'}.</p></div>` : ''}
+          <button class="btn ancho${g.length > 1 ? ' sec' : ''}" data-acc="siguiente">${ultima ? 'Ver resumen' : 'Siguiente pregunta'}</button>
         </div>
       </div>`;
 
@@ -798,7 +810,8 @@ function vistaAnfitrion(gen) {
         <div class="pila"><h2>Así quedó</h2>${d.titulo ? `<p class="suave">${esc(d.titulo)}</p>` : ''}</div>
         <ol class="resumen">${(d.historial || []).map(h => `
           <li><p class="q">${h.numero}. ${esc(h.texto)}</p>
-          <p class="g">${h.ganadores.length ? esc(h.ganadores.join(' y ')) : 'Nadie votó'}</p></li>`).join('')}
+          <p class="g">${h.ganadores.length ? esc(h.ganadores.length > 1 ? h.ganadores.slice(0, -1).join(', ') + ' y ' + h.ganadores[h.ganadores.length - 1] : h.ganadores[0]) : 'Nadie votó'}</p>
+          ${h.desempate ? `<p class="nota">${h.ganadores.length > 1 ? 'Siguió empatado después del desempate' : 'Ganó en el desempate'}</p>` : h.ganadores.length > 1 ? '<p class="nota">Empate</p>' : ''}</li>`).join('')}
         </ol>
         <button class="btn ancho" data-acc="otra">Volver a la encuesta</button>
         <p class="nota">La encuesta sigue guardada: puedes editarla o publicarla otra vez.</p>
@@ -842,7 +855,7 @@ function vistaParticipante(gen) {
     if (d.estado === 'lobby') c = 'lobby';
     else if (d.estado === 'terminada') c = 'fin';
     else if (d.fase === 'votando' && !yaVote) c = 'votar:' + d.pregunta.id;
-    else c = `espera:${d.numero}:${yaVote ? 'v' : 'n'}`;
+    else c = `espera:${d.pregunta.id}:${yaVote ? 'v' : 'n'}`;
 
     if (c !== clave) {
       clave = c;
@@ -890,7 +903,7 @@ function vistaParticipante(gen) {
     const q = d.pregunta;
     app.innerHTML = `${barra(d)}
       <div class="pila-g">
-        <div class="pila"><p class="num-preg">Pregunta ${d.numero} de ${d.total}</p><h2 class="texto-preg">${esc(q.texto)}</h2><p class="suave">Marca una opción.</p></div>
+        <div class="pila"><p class="num-preg">${etiquetaPregunta(d)}</p><h2 class="texto-preg">${esc(q.texto)}</h2><p class="suave">${d.ronda > 1 ? 'Hubo empate. Vota otra vez, solo entre estas opciones.' : 'Marca una opción.'}</p></div>
         <div class="tarjeton">${q.opciones.map(o => `
           <button class="opcion" aria-pressed="false" data-clave="${esc(o.clave)}"><span class="casilla" aria-hidden="true"></span><span class="txt">${esc(o.label)}</span></button>`).join('')}
         </div>
@@ -914,7 +927,7 @@ function vistaParticipante(gen) {
       try {
         await rpc('votar', { p_codigo: yo.codigo, p_token: yo.token, p_opcion: elegida });
         votadoEn = q.id;
-        clave = `espera:${d.numero}:v`;
+        clave = `espera:${q.id}:v`;
         const dv = { ...d, gente: (d.gente || []).map(p => (p.yo ? { ...p, voto: true } : p)) };
         actualizar = parEspera(dv, true, true, elegidaTxt);
         actualizar(dv);
@@ -932,7 +945,7 @@ function vistaParticipante(gen) {
     const q = d.pregunta || {};
     app.innerHTML = `${barra(d)}
       <div class="espera2">
-        <div class="contexto"><p class="num-preg">Pregunta ${d.numero} de ${d.total}</p><p class="preg-chica">${esc(q.texto || '')}</p></div>
+        <div class="contexto"><p class="num-preg">${etiquetaPregunta(d)}</p><p class="preg-chica">${esc(q.texto || '')}</p></div>
         <div class="ilus" id="ilus" aria-hidden="true"></div>
         <div id="mi-voto"></div>
         <h2 id="t-espera"></h2>

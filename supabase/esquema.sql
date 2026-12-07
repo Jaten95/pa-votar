@@ -21,6 +21,7 @@ create table if not exists public.preguntas (
   texto text not null,
   tipo text not null default 'opciones' check (tipo in ('opciones', 'participantes')),
   opciones jsonb not null default '[]'::jsonb,
+  de uuid references public.preguntas(id) on delete cascade,   -- si es un desempate: la pregunta original
   unique (sala_id, orden)
 );
 
@@ -197,27 +198,36 @@ begin
   return jsonb_build_object('codigo', v_codigo, 'token', v_token);
 end $$;
 
+-- Número de la pregunta original (los desempates no cuentan), total de preguntas y ronda (1 = votación normal, 2+ = desempates)
+create or replace function public._posicion(p_sala uuid, p_orden int, p_de uuid) returns jsonb
+language sql stable security definer set search_path = public as $$
+  select jsonb_build_object(
+    'numero', (select count(*) from public.preguntas where sala_id = p_sala and de is null and orden <= p_orden),
+    'total', (select count(*) from public.preguntas where sala_id = p_sala and de is null),
+    'ronda', case when p_de is null then 1
+                  else 1 + (select count(*) from public.preguntas where de = p_de and orden <= p_orden) end);
+$$;
+revoke execute on function public._posicion(uuid, int, uuid) from public, anon, authenticated;
+
 create or replace function public.estado_anfitrion(p_codigo text, p_token text) returns jsonb
 language plpgsql security definer set search_path = public as $$
-declare s public.salas; v_q public.preguntas; v_total int; r jsonb; v_res jsonb;
+declare s public.salas; v_q public.preguntas; r jsonb; v_res jsonb;
 begin
   s := public._sala_anfitrion(p_codigo, p_token, false);
-  select count(*) into v_total from public.preguntas where sala_id = s.id;
   select * into v_q from public.preguntas where sala_id = s.id and orden = s.pregunta_actual;
 
-  r := jsonb_build_object(
-    'codigo', s.codigo, 'titulo', s.titulo, 'estado', s.estado, 'fase', s.fase,
-    'numero', s.pregunta_actual + 1, 'total', v_total,
-    'participantes', (
-      select coalesce(jsonb_agg(jsonb_build_object(
-        'id', p.id, 'nombre', p.nombre,
-        'voto', exists (select 1 from public.votos v where v.pregunta_id = v_q.id and v.participante_id = p.id)
-      ) order by p.unido), '[]'::jsonb)
-      from public.participantes p where p.sala_id = s.id and p.activo),
-    'preguntas', (
-      select coalesce(jsonb_agg(jsonb_build_object('texto', texto, 'tipo', tipo, 'opciones', opciones) order by orden), '[]'::jsonb)
-      from public.preguntas where sala_id = s.id)
-  );
+  r := jsonb_build_object('codigo', s.codigo, 'titulo', s.titulo, 'estado', s.estado, 'fase', s.fase)
+    || public._posicion(s.id, v_q.orden, v_q.de)
+    || jsonb_build_object(
+      'participantes', (
+        select coalesce(jsonb_agg(jsonb_build_object(
+          'id', p.id, 'nombre', p.nombre,
+          'voto', exists (select 1 from public.votos v where v.pregunta_id = v_q.id and v.participante_id = p.id)
+        ) order by p.unido), '[]'::jsonb)
+        from public.participantes p where p.sala_id = s.id and p.activo),
+      'preguntas', (
+        select coalesce(jsonb_agg(jsonb_build_object('texto', texto, 'tipo', tipo, 'opciones', opciones) order by orden), '[]'::jsonb)
+        from public.preguntas where sala_id = s.id and de is null));
 
   if s.estado = 'votando' then
     r := r || jsonb_build_object(
@@ -229,15 +239,43 @@ begin
       r := r || jsonb_build_object('resultados', v_res, 'ganadores', public._ganadores(v_res));
     end if;
   elsif s.estado = 'terminada' then
+    -- por cada pregunta original, el resultado de su última ronda (el desempate, si lo hubo)
     r := r || jsonb_build_object('historial', (
       select coalesce(jsonb_agg(jsonb_build_object(
-        'numero', q.orden + 1, 'texto', q.texto,
-        'ganadores', public._ganadores(public._resultados(q.id)),
-        'resultados', public._resultados(q.id)) order by q.orden), '[]'::jsonb)
-      from public.preguntas q where q.sala_id = s.id));
+        'numero', x.n, 'texto', x.texto, 'desempate', x.final_id <> x.id,
+        'ganadores', public._ganadores(public._resultados(x.final_id)),
+        'resultados', public._resultados(x.final_id)) order by x.n), '[]'::jsonb)
+      from (
+        select q.id, q.texto, row_number() over (order by q.orden) as n,
+          (select f.id from public.preguntas f where f.sala_id = s.id and (f.id = q.id or f.de = q.id)
+           order by f.orden desc limit 1) as final_id
+        from public.preguntas q where q.sala_id = s.id and q.de is null
+      ) x));
   end if;
   return r;
 end $$;
+
+-- Vuelve a votar la pregunta actual solo entre los empatados, con las mismas personas.
+-- Se inserta como una pregunta nueva justo después (marcada con "de" = la pregunta original).
+create or replace function public.desempatar(p_codigo text, p_token text) returns void
+language plpgsql security definer set search_path = public as $$
+declare s public.salas; v_q public.preguntas; v_g jsonb;
+begin
+  s := public._sala_anfitrion(p_codigo, p_token);
+  if s.estado <> 'votando' or s.fase = 'votando' then raise exception 'Primero hay que abrir el sobre'; end if;
+  select * into v_q from public.preguntas where sala_id = s.id and orden = s.pregunta_actual;
+  v_g := public._ganadores(public._resultados(v_q.id));
+  if jsonb_array_length(v_g) < 2 then raise exception 'En esta pregunta no hubo empate'; end if;
+  -- hacer espacio: correr una posición las preguntas que siguen (en dos pasos por el unique de orden)
+  update public.preguntas set orden = orden + 100000 where sala_id = s.id and orden > s.pregunta_actual;
+  update public.preguntas set orden = orden - 99999 where sala_id = s.id and orden > 100000;
+  insert into public.preguntas (sala_id, orden, texto, tipo, opciones, de)
+  values (s.id, s.pregunta_actual + 1, v_q.texto, 'opciones', v_g, coalesce(v_q.de, v_q.id));
+  update public.salas set pregunta_actual = pregunta_actual + 1, fase = 'votando', actualizada = now() where id = s.id;
+  perform public._avisar(s.codigo);
+end $$;
+
+grant execute on function public.desempatar(text, text) to anon, authenticated;
 
 create or replace function public.sacar(p_codigo text, p_token text, p_participante uuid) returns void
 language plpgsql security definer set search_path = public as $$
@@ -327,24 +365,23 @@ end $$;
 
 create or replace function public.estado_participante(p_codigo text, p_token text) returns jsonb
 language plpgsql security definer set search_path = public as $$
-declare s public.salas; p public.participantes; v_q public.preguntas; v_total int; v_mi text; r jsonb;
+declare s public.salas; p public.participantes; v_q public.preguntas; v_mi text; r jsonb;
 begin
   select * into s from public.salas where codigo = upper(trim(p_codigo));
   if not found then return jsonb_build_object('error', 'sala'); end if;
   select * into p from public.participantes where sala_id = s.id and token = p_token;
   if not found then return jsonb_build_object('error', 'participante'); end if;
-  select count(*) into v_total from public.preguntas where sala_id = s.id;
+  select * into v_q from public.preguntas where sala_id = s.id and orden = s.pregunta_actual;
 
   r := jsonb_build_object(
-    'codigo', s.codigo, 'titulo', s.titulo, 'estado', s.estado, 'fase', s.fase,
-    'numero', s.pregunta_actual + 1, 'total', v_total, 'nombre', p.nombre, 'activo', p.activo);
+    'codigo', s.codigo, 'titulo', s.titulo, 'estado', s.estado, 'fase', s.fase, 'nombre', p.nombre, 'activo', p.activo)
+    || public._posicion(s.id, v_q.orden, v_q.de);
 
   if s.estado = 'lobby' then
     r := r || jsonb_build_object('personas', (
       select coalesce(jsonb_agg(nombre order by unido), '[]'::jsonb)
       from public.participantes where sala_id = s.id and activo));
   elsif s.estado = 'votando' and p.activo then
-    select * into v_q from public.preguntas where sala_id = s.id and orden = s.pregunta_actual;
     select opcion into v_mi from public.votos where pregunta_id = v_q.id and participante_id = p.id;
     r := r || jsonb_build_object(
       'ya_vote', v_mi is not null,

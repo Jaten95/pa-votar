@@ -15,6 +15,7 @@ Para usarla: https://jaten95.github.io/pa-votar/
 4. **Iniciar**: desde ahí nadie más puede entrar; solo votan los que ya estaban.
 5. **Votar**: cada uno marca su opción. Cuando votan todos, al anfitrión le sale el sobre. Si alguien no vota, el anfitrión puede cerrar la pregunta o sacarlo.
 6. **Sobre**: el anfitrión lo toca, se parte el sello, sale la tarjeta con el ganador (o el empate) y los votos de cada opción.
+   - **Empate**: sale "Hubo empate entre…" y el botón **Desempatar**, que vuelve a votar la misma pregunta solo entre los empatados, con las mismas personas ("Desempate de la pregunta N"). Se puede desempatar las veces que haga falta, o dejar el empate y seguir. En el resumen queda el ganador final y si salió de un desempate.
 7. **Espera**: cada participante ve por quién votó y quién falta por votar (no por qué votaron los demás). Cuando votan todos le sale un sobre cerrado, que se abre en su pantalla cuando el anfitrión abre el suyo.
 8. **Siguiente**: a todos les llega la pregunta nueva. Mientras el anfitrión no avance, ven "Esperando a que el anfitrión avance".
 
@@ -35,13 +36,14 @@ supabase/esquema.sql   tablas y funciones de la base (ya aplicadas en el proyect
 .github/workflows/supabase-ping.yml   consulta mínima cada 3 días para que Supabase no pause el proyecto gratis
 ```
 
-- Las tablas tienen RLS sin políticas: la página no puede leerlas ni escribirlas directo. Todo pasa por funciones (`guardar_encuesta`, `abrir_encuesta`, `borrar_encuesta`, `crear_sala`, `unirse`, `sacar`, `iniciar`, `votar`, `cerrar_votacion`, `abrir_sobre`, `siguiente`, `salir`, `estado_anfitrion`, `estado_participante`) que revisan el token secreto del anfitrión o del participante.
+- Las tablas tienen RLS sin políticas: la página no puede leerlas ni escribirlas directo. Todo pasa por funciones (`guardar_encuesta`, `abrir_encuesta`, `borrar_encuesta`, `crear_sala`, `unirse`, `sacar`, `iniciar`, `votar`, `cerrar_votacion`, `abrir_sobre`, `siguiente`, `desempatar`, `salir`, `estado_anfitrion`, `estado_participante`) que revisan el token secreto del anfitrión o del participante.
 - Cada cambio avisa por Supabase Realtime en el canal `sala:CODIGO` y las pantallas se actualizan al instante. Si Realtime se cae, la página consulta cada 2,5 s.
 - Las salas se borran solas a los 7 días; las encuestas, si pasan un año sin cambios.
 - La versión se ve en la esquina inferior derecha (`VERSION` en `app.js`; también el `?v=` en `index.html` para que el navegador no use la versión vieja).
 
 ## Versiones
 
+- 1.4.0: botón Desempatar cuando hay empate.
 - 1.3.0: una sola pestaña activa por navegador (Web Locks), con "Usar aquí".
 - 1.2.0: sobre nuevo (sello de lacre que se parte, forro por dentro, tarjeta enmarcada, rayos de luz) y pantalla de espera con la papeleta entrando a la urna, "Votaste por…", quién falta por votar y un mini sobre que se abre cuando el anfitrión lo abre.
 - 1.1.0: encuestas guardadas con código para abrirlas desde cualquier dispositivo y publicarlas cuando quieras.
