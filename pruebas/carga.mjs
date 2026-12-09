@@ -119,12 +119,14 @@ class Cliente {
 
 // ───────── medir un paso: cuánto tarda cada persona en ver un estado ─────────
 const pasos = [];
-async function esperarQueTodosVean(nombre, gente, desde, cumple) {
+// "buscarDesde" sirve en las rondas de votos: la sala se cierra con el último voto que llega a la base,
+// y alguien puede ver el cierre antes de que a quien votó de último le llegue la respuesta (eso cuenta como 0 s).
+async function esperarQueTodosVean(nombre, gente, desde, cumple, buscarDesde = desde) {
   const fin = desde + TIEMPO_PASO;
-  const vio = p => p.historial.find(h => h.t >= desde && cumple(h.d));
+  const vio = p => p.historial.find(h => h.t >= buscarDesde && cumple(h.d));
   while (ahora() < fin && !gente.every(vio)) await dormir(50);
   const vistos = gente.map(vio).filter(Boolean);
-  const tiempos = vistos.map(h => h.t - desde);
+  const tiempos = vistos.map(h => Math.max(0, h.t - desde));
   const paso = {
     nombre,
     vieron: vistos.length,
@@ -141,7 +143,8 @@ async function esperarQueTodosVean(nombre, gente, desde, cumple) {
 }
 
 // ───────── una ronda de votos ─────────
-const elegidos = [];   // por pregunta: lo que votó cada persona (para comparar con el conteo final)
+const elegidos = [];
+let ultimoInicio = 0;  // cuándo empezó a votar la ronda actual   // por pregunta: lo que votó cada persona (para comparar con el conteo final)
 async function votarRonda(gente, numero, reparto) {
   const votos = new Map();
   const listos = await Promise.all(gente.map(async p => {
@@ -161,6 +164,7 @@ async function votarRonda(gente, numero, reparto) {
   if (conOpcion.length < gente.length) console.log(`  ${gente.length - conOpcion.length} personas no vieron las opciones`);
   const t0 = ahora();
   let ultimo = t0;
+  ultimoInicio = t0;
   await Promise.all(conOpcion.map(async ({ p, op }) => {
     if (reparto) await dormir(azar(0, reparto));
     for (let intento = 1; intento <= 2; intento++) {
@@ -215,8 +219,8 @@ async function main() {
   const ronda = async (numero, reparto, descripcion) => {
     console.log(`\nPregunta ${numero}: ${descripcion}`);
     const ultimo = await votarRonda(gente, numero, reparto);
-    await esperarQueTodosVean(`P${numero}: ven "Ya votaron todos"`, gente, ultimo, d => d.numero === numero && d.fase === 'sobre');
-    await esperarQueTodosVean(`P${numero}: el anfitrión ve el sobre listo`, [anf], ultimo, d => d.numero === numero && d.fase === 'sobre');
+    await esperarQueTodosVean(`P${numero}: ven "Ya votaron todos"`, gente, ultimo, d => d.numero === numero && d.fase === 'sobre', ultimoInicio);
+    await esperarQueTodosVean(`P${numero}: el anfitrión ve el sobre listo`, [anf], ultimo, d => d.numero === numero && d.fase === 'sobre', ultimoInicio);
     t0 = ahora();
     await accion('abrir_sobre');
     await esperarQueTodosVean(`P${numero}: ven que se abrió el sobre`, gente, t0, d => d.numero === numero && d.fase === 'revelado');
