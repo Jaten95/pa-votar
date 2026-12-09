@@ -1,0 +1,28 @@
+# Prueba de carga contra el Supabase real: simula una sala con N personas conectadas a la vez.
+# Se corre a mano desde Actions > "Prueba de carga" > Run workflow.
+name: Prueba de carga
+
+on:
+  workflow_dispatch:
+    inputs:
+      personas:
+        description: Cuántas personas simular en la sala
+        default: '30'
+        required: true
+
+jobs:
+  carga:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Instalar supabase-js
+        working-directory: pruebas
+        run: npm install --no-audit --no-fund
+      - name: Correr la prueba
+        run: node pruebas/carga.mjs
+        env:
+          PERSONAS: ${{ inputs.personas }}

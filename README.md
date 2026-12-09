@@ -43,8 +43,18 @@ supabase/esquema.sql   tablas y funciones de la base (ya aplicadas en el proyect
 - Las salas se borran solas a los 7 días; las encuestas, si pasan un año sin cambios.
 - La versión se ve en la esquina inferior derecha (`VERSION` en `app.js`; también el `?v=` en `index.html` para que el navegador no use la versión vieja).
 
+## Prueba de carga
+
+`pruebas/carga.mjs` simula una sala con N personas conectadas a la vez (30 por defecto) contra el Supabase real: entran casi al mismo tiempo, votan tres preguntas (repartido en 15 s, todos en menos de 2 s y todos en el mismo instante) y el anfitrión abre cada sobre. Mide cuánto tarda cada persona en ver cada cambio, si le llegó por el aviso en vivo o por la consulta de respaldo, y revisa que el conteo cuadre.
+
+- Desde GitHub: Actions > "Prueba de carga" > Run workflow (se puede cambiar el número de personas). El resumen queda en la página de la ejecución.
+- En local: `cd pruebas && npm install && cd .. && PERSONAS=30 node pruebas/carga.mjs`
+
+La sala de prueba se llama "Prueba de carga (automática)" y se borra sola a los 7 días, como todas.
+
 ## Versiones
 
+- 1.13.1: prueba de carga (`pruebas/carga.mjs` y la acción "Prueba de carga" en GitHub).
 - 1.13.0: botón "Descargar tarjeta" en la sala del anfitrión: baja una imagen con el nombre de la encuesta, el código y el QR (en el celular abre compartir).
 - 1.12.1: la tarjeta de invitación muestra solo el código y el QR, sin la dirección.
 - 1.12.0: el editor tiene dos pestañas arriba: "Encuesta" (las preguntas) y "Resultados" (por sala, con barras y porcentajes por pregunta, quién votó por qué y la vista "Por persona").

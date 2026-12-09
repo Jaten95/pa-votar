@@ -1,0 +1,9 @@
+{
+  "name": "pa-votar-pruebas",
+  "private": true,
+  "type": "module",
+  "description": "Prueba de carga de Pa' votar contra el Supabase real",
+  "dependencies": {
+    "@supabase/supabase-js": "2.49.4"
+  }
+}
